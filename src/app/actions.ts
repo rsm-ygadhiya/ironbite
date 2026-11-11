@@ -4,7 +4,7 @@ import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { query } from "@/lib/db";
-import { requireUser } from "@/lib/auth";
+import { PROFILE_COOKIE, requireSession, requireUser } from "@/lib/auth";
 import { SESSION_COOKIE, sessionToken } from "@/lib/session";
 import { isISODay, isSlot, todayISO } from "@/lib/day";
 
@@ -30,7 +30,15 @@ function back(day: string): never {
   redirect(day === todayISO() ? "/" : `/?day=${day}`);
 }
 
-// ---------- auth ----------
+async function cookieOptions() {
+  return {
+    // Secure only when actually served over HTTPS, so plain-http testing on the home network still logs in.
+    httpOnly: true, secure: (await headers()).get("x-forwarded-proto") === "https", sameSite: "lax" as const,
+    path: "/", maxAge: 60 * 60 * 24 * 365,
+  };
+}
+
+// ---------- auth & profiles ----------
 
 export async function login(_: FormState, formData: FormData): Promise<FormState> {
   const expected = await sessionToken();
@@ -40,23 +48,52 @@ export async function login(_: FormState, formData: FormData): Promise<FormState
     await new Promise((r) => setTimeout(r, 600));
     return { error: "Wrong passcode." };
   }
-  (await cookies()).set(SESSION_COOKIE, expected, {
-    // Secure only when actually served over HTTPS, so plain-http testing on the home network still logs in.
-    httpOnly: true, secure: (await headers()).get("x-forwarded-proto") === "https", sameSite: "lax",
-    path: "/", maxAge: 60 * 60 * 24 * 365,
-  });
+  (await cookies()).set(SESSION_COOKIE, expected, await cookieOptions());
   redirect("/");
 }
 
 export async function logout() {
-  (await cookies()).delete(SESSION_COOKIE);
+  const jar = await cookies();
+  jar.delete(SESSION_COOKIE);
+  jar.delete(PROFILE_COOKIE);
   redirect("/login");
+}
+
+export async function chooseProfile(formData: FormData) {
+  await requireSession();
+  const id = Number(formData.get("id"));
+  const [p] = Number.isInteger(id) ? await query<{ id: number }>("select id from profiles where id = $1", [id]) : [];
+  if (!p) return;
+  (await cookies()).set(PROFILE_COOKIE, String(p.id), await cookieOptions());
+  revalidatePath("/", "layout");
+  redirect("/");
+}
+
+export async function renameProfile(_: FormState, formData: FormData): Promise<FormState> {
+  await requireSession();
+  const id = Number(formData.get("id"));
+  const name = text(formData.get("name"), 24);
+  if (!name || !Number.isInteger(id)) return { error: "A name can't be blank." };
+  await query("update profiles set name = $1 where id = $2", [name, id]);
+  revalidatePath("/", "layout");
+  return undefined;
+}
+
+export async function addProfile(_: FormState, formData: FormData): Promise<FormState> {
+  await requireSession();
+  const name = text(formData.get("name"), 24);
+  if (!name) return { error: "Type a name first." };
+  const [{ n }] = await query<{ n: number }>("select count(*)::int as n from profiles");
+  if (n >= 6) return { error: "Six profiles is the limit." };
+  await query("insert into profiles (name) values ($1)", [name]);
+  revalidatePath("/profiles");
+  return undefined;
 }
 
 // ---------- food ----------
 
 export async function addFood(_: FormState, formData: FormData): Promise<FormState> {
-  await requireUser();
+  const me = await requireUser();
   const day = text(formData.get("day"), 10);
   const slot = text(formData.get("slot"), 20);
   const name = text(formData.get("name"));
@@ -79,60 +116,87 @@ export async function addFood(_: FormState, formData: FormData): Promise<FormSta
   let mealId: number | null = null;
   if (formData.get("save") === "on") {
     const [m] = await query<{ id: number }>(
-      `insert into saved_meals (name, calories, protein, carbs, fat, times_used, last_used_at)
-       values ($1, $2, $3, $4, $5, 1, now()) returning id`,
-      [name, Math.round(calories!), protein, carbs, fat],
+      `insert into saved_meals (profile_id, name, calories, protein, carbs, fat, times_used, last_used_at)
+       values ($1, $2, $3, $4, $5, $6, 1, now()) returning id`,
+      [me.id, name, Math.round(calories!), protein, carbs, fat],
     );
     mealId = m.id;
   }
   await query(
-    `insert into food_entries (day, slot, name, calories, protein, carbs, fat, source, meal_id)
-     values ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
-    [day, slot, name, Math.round(calories!), protein, carbs, fat, source, mealId],
+    `insert into food_entries (profile_id, day, slot, name, calories, protein, carbs, fat, source, meal_id)
+     values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
+    [me.id, day, slot, name, Math.round(calories!), protein, carbs, fat, source, mealId],
   );
   back(day);
 }
 
+const round1 = (v: number) => Math.round(v * 10) / 10;
+
 export async function logSavedMeal(formData: FormData) {
-  await requireUser();
+  const me = await requireUser();
   const id = Number(formData.get("meal_id"));
   const day = text(formData.get("day"), 10);
   const slot = text(formData.get("slot"), 20);
   const servings = Number(formData.get("servings") || 1);
   if (!Number.isInteger(id) || !isISODay(day) || !isSlot(slot) || !(servings > 0 && servings <= 10)) return;
   const [m] = await query<{ name: string; calories: number; protein: number | null; carbs: number | null; fat: number | null }>(
-    "select name, calories, protein, carbs, fat from saved_meals where id = $1", [id],
+    "select name, calories, protein, carbs, fat from saved_meals where id = $1 and profile_id = $2", [id, me.id],
   );
   if (!m) return;
-  const scale = (v: number | null) => (v == null ? null : Math.round(v * servings * 10) / 10);
+  const scale = (v: number | null) => (v == null ? null : round1(v * servings));
   await query(
-    `insert into food_entries (day, slot, name, calories, protein, carbs, fat, servings, source, meal_id)
-     values ($1, $2, $3, $4, $5, $6, $7, $8, 'meal', $9)`,
-    [day, slot, m.name, Math.round(m.calories * servings), scale(m.protein), scale(m.carbs), scale(m.fat), servings, id],
+    `insert into food_entries (profile_id, day, slot, name, calories, protein, carbs, fat, servings, source, meal_id)
+     values ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'meal', $10)`,
+    [me.id, day, slot, m.name, Math.round(m.calories * servings), scale(m.protein), scale(m.carbs), scale(m.fat), servings, id],
   );
   await query("update saved_meals set times_used = times_used + 1, last_used_at = now() where id = $1", [id]);
   back(day);
 }
 
+/** Log an item from the built-in food list, scaled by how many servings were eaten. */
+export async function logFood(formData: FormData) {
+  const me = await requireUser();
+  const id = Number(formData.get("food_id"));
+  const day = text(formData.get("day"), 10);
+  const slot = text(formData.get("slot"), 20);
+  const qty = Number(formData.get("qty") || 1);
+  if (!Number.isInteger(id) || !isISODay(day) || !isSlot(slot) || !(qty > 0 && qty <= 20)) return;
+  const [f] = await query<{ name: string; serving: string; calories: number; protein: number; carbs: number; fat: number }>(
+    "select name, serving, calories, protein, carbs, fat from foods where id = $1", [id],
+  );
+  if (!f) return;
+  await query(
+    `insert into food_entries (profile_id, day, slot, name, calories, protein, carbs, fat, servings, source)
+     values ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'food')`,
+    [me.id, day, slot, `${f.name} (${f.serving})`, Math.round(f.calories * qty), round1(f.protein * qty), round1(f.carbs * qty), round1(f.fat * qty), qty],
+  );
+  back(day);
+}
+
 export async function deleteEntry(formData: FormData) {
-  await requireUser();
+  const me = await requireUser();
   const id = Number(formData.get("id"));
-  if (Number.isInteger(id)) await query("delete from food_entries where id = $1", [id]);
+  if (Number.isInteger(id)) await query("delete from food_entries where id = $1 and profile_id = $2", [id, me.id]);
   revalidatePath("/");
 }
 
 export async function deleteSavedMeal(formData: FormData) {
-  await requireUser();
+  const me = await requireUser();
   const id = Number(formData.get("id"));
-  if (Number.isInteger(id)) await query("delete from saved_meals where id = $1", [id]);
+  if (Number.isInteger(id)) await query("delete from saved_meals where id = $1 and profile_id = $2", [id, me.id]);
   revalidatePath("/add");
 }
 
 // ---------- goals ----------
 
+const SEXES = ["male", "female"];
+const ACTIVITIES = ["sedentary", "light", "moderate", "very"];
+const AIMS = ["cut", "maintain", "bulk"];
+
 export async function saveGoals(_: FormState, formData: FormData): Promise<FormState> {
-  await requireUser();
+  const me = await requireUser();
   let g: (number | null)[];
+  let body: (number | null)[];
   try {
     g = [
       num(formData.get("calorie_goal"), { max: 10000 }),
@@ -140,11 +204,18 @@ export async function saveGoals(_: FormState, formData: FormData): Promise<FormS
       num(formData.get("carbs_goal"), { max: 1500 }),
       num(formData.get("fat_goal"), { max: 1000 }),
     ].map((v) => (v == null ? null : Math.round(v)));
+    body = [num(formData.get("age"), { max: 120 }), num(formData.get("height_cm"), { max: 260 }), num(formData.get("weight_lb"), { max: 900 })];
   } catch {
-    return { error: "Goals have to be whole numbers, or left blank." };
+    return { error: "Those have to be numbers of zero or more, or left blank." };
   }
+  const pick = (name: string, allowed: string[]) => {
+    const v = text(formData.get(name), 20);
+    return allowed.includes(v) ? v : null;
+  };
   await query(
-    "update settings set calorie_goal = $1, protein_goal = $2, carbs_goal = $3, fat_goal = $4 where id = 1", g,
+    `update profiles set calorie_goal = $1, protein_goal = $2, carbs_goal = $3, fat_goal = $4,
+            age = $5, height_cm = $6, weight_lb = $7, sex = $8, activity = $9, aim = $10 where id = $11`,
+    [...g, body[0] == null ? null : Math.round(body[0]), body[1], body[2], pick("sex", SEXES), pick("activity", ACTIVITIES), pick("aim", AIMS), me.id],
   );
   revalidatePath("/");
   redirect("/");
@@ -159,7 +230,7 @@ function backToGym(day: string, extra = ""): never {
 }
 
 export async function addSet(_: FormState, formData: FormData): Promise<FormState> {
-  await requireUser();
+  const me = await requireUser();
   const day = text(formData.get("day"), 10);
   const exerciseId = Number(formData.get("exercise_id"));
   let reps: number, weight: number;
@@ -175,22 +246,25 @@ export async function addSet(_: FormState, formData: FormData): Promise<FormStat
   const [best] = await query<{ best_w: number | null; best_e: number | null; best_reps: number | null; n: number }>(
     `select max(weight) as best_w, max(case when weight > 0 then weight * (1 + reps / 30.0) end) as best_e,
             max(case when weight = 0 then reps end) as best_reps, count(*)::int as n
-       from gym_sets where exercise_id = $1`,
-    [exerciseId],
+       from gym_sets where exercise_id = $1 and profile_id = $2`,
+    [exerciseId, me.id],
   );
   // A PR only means something once there is history to beat.
   const isPr = best.n > 0 && (weight > 0
     ? weight > (best.best_w ?? 0) || weight * (1 + reps / 30) > (best.best_e ?? 0) + 0.01
     : reps > (best.best_reps ?? 0) && best.best_reps !== null);
-  await query("insert into gym_sets (day, exercise_id, reps, weight, is_pr) values ($1, $2, $3, $4, $5)", [day, exerciseId, reps, weight, isPr]);
+  await query(
+    "insert into gym_sets (profile_id, day, exercise_id, reps, weight, is_pr) values ($1, $2, $3, $4, $5, $6)",
+    [me.id, day, exerciseId, reps, weight, isPr],
+  );
   const added = text(formData.get("keep"), 300).match(/add=([\d,]+)/)?.[1];
   backToGym(day, [added ? `add=${added}` : "", `rest=${Date.now()}`, isPr ? `pr=${exerciseId}` : ""].filter(Boolean).join("&"));
 }
 
 export async function deleteSet(formData: FormData) {
-  await requireUser();
+  const me = await requireUser();
   const id = Number(formData.get("id"));
-  if (Number.isInteger(id)) await query("delete from gym_sets where id = $1", [id]);
+  if (Number.isInteger(id)) await query("delete from gym_sets where id = $1 and profile_id = $2", [id, me.id]);
   revalidatePath("/gym");
 }
 

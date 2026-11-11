@@ -3,6 +3,7 @@ import { requireUser } from "@/lib/auth";
 import { isISODay, prettyDay, shiftDay, todayISO } from "@/lib/day";
 import { getLastSessions, getSetsForDay, getWeek, getWeekStreak, listExercises, type GymSet } from "@/lib/gym";
 import { BottomBar } from "@/components/BottomBar";
+import { ProfileChip } from "@/components/ProfileChip";
 import { deleteSet } from "../actions";
 import { SetForm } from "./SetForm";
 import { RestTimer } from "./RestTimer";
@@ -11,7 +12,7 @@ const fmtW = (w: number) => (w > 0 ? `${+w.toFixed(1)} lb` : "BW");
 const DOW = ["M", "T", "W", "T", "F", "S", "S"];
 
 export default async function GymPage({ searchParams }: PageProps<"/gym">) {
-  await requireUser();
+  const me = await requireUser();
   const sp = await searchParams;
   const today = todayISO();
   const day = isISODay(sp.day) ? sp.day : today;
@@ -19,11 +20,11 @@ export default async function GymPage({ searchParams }: PageProps<"/gym">) {
   const restAt = Number(sp.rest);
   const prId = Number(sp.pr);
 
-  const [sets, exercises, week, streak] = await Promise.all([getSetsForDay(day), listExercises(), getWeek(day), getWeekStreak(today)]);
+  const [sets, exercises, week, streak] = await Promise.all([getSetsForDay(me.id, day), listExercises(me.id), getWeek(me.id, day), getWeekStreak(me.id, today)]);
   const byId = new Map(exercises.map((e) => [e.id, e]));
   // Exercises in order of first set, then any just added from the picker.
   const order = [...new Set([...sets.map((s) => s.exercise_id), ...added])].filter((id) => byId.has(id));
-  const last = await getLastSessions(order, day);
+  const last = await getLastSessions(me.id, order, day);
   const setsByEx = new Map<number, GymSet[]>();
   for (const s of sets) setsByEx.set(s.exercise_id, [...(setsByEx.get(s.exercise_id) ?? []), s]);
 
@@ -37,9 +38,10 @@ export default async function GymPage({ searchParams }: PageProps<"/gym">) {
     <main className="pt-safe px-4 pb-44">
       <header className="flex items-center justify-between py-2">
         <h1 className="font-display text-2xl tracking-tight">IRON<span className="text-lime">BITE</span></h1>
-        <span className="rounded-full border border-line bg-surface px-3 py-1 text-sm tabular-nums" title="Weeks in a row with at least one workout">
-          ⚡ {streak} wk
-        </span>
+        <div className="flex items-center gap-2">
+          <span className="rounded-full border border-line bg-surface px-3 py-1 text-sm tabular-nums" title="Weeks in a row with at least one workout">⚡ {streak} wk</span>
+          <ProfileChip name={me.name} />
+        </div>
       </header>
 
       <nav className="mt-2 flex items-center justify-between">

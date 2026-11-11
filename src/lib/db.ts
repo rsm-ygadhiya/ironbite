@@ -1,8 +1,9 @@
 import "server-only";
+import { SEED_FOODS } from "./foods-seed";
 
 /**
  * Tiny SQL layer. In production DATABASE_URL points at Postgres (Neon/Supabase).
- * Without it, an embedded Postgres (PGlite) stores data in ./.data for local dev.
+ * Without it, an embedded Postgres (PGlite) stores data in ./.data.nosync for local dev.
  */
 type Row = Record<string, unknown>;
 type Runner = (sql: string, params?: unknown[]) => Promise<Row[]>;
@@ -72,7 +73,53 @@ create table if not exists gym_sets (
 );
 create index if not exists gym_sets_day on gym_sets (day);
 create index if not exists gym_sets_ex on gym_sets (exercise_id, day);
+
+-- Profiles: each person has their own goals, food log, saved meals and gym sets.
+create table if not exists profiles (
+  id serial primary key,
+  name text not null,
+  calorie_goal int,
+  protein_goal int,
+  carbs_goal int,
+  fat_goal int,
+  sex text,
+  age int,
+  height_cm real,
+  weight_lb real,
+  activity text,
+  aim text,
+  created_at timestamptz not null default now()
+);
+insert into profiles (id, name, calorie_goal, protein_goal, carbs_goal, fat_goal)
+  select 1, 'Yug', calorie_goal, protein_goal, carbs_goal, fat_goal from settings
+   where id = 1 and not exists (select 1 from profiles);
+insert into profiles (id, name)
+  select 2, 'Brother' where (select count(*) from profiles) = 1 and not exists (select 1 from profiles where id = 2);
+select setval(pg_get_serial_sequence('profiles', 'id'), (select max(id) from profiles));
+alter table food_entries add column if not exists profile_id int not null default 1;
+alter table saved_meals add column if not exists profile_id int not null default 1;
+alter table gym_sets add column if not exists profile_id int not null default 1;
+create index if not exists food_entries_profile_day on food_entries (profile_id, day);
+create index if not exists gym_sets_profile_day on gym_sets (profile_id, day);
+
+-- Built-in food list (shared by all profiles).
+create table if not exists foods (
+  id serial primary key,
+  name text not null unique,
+  serving text not null,
+  category text not null,
+  calories real not null,
+  protein real not null,
+  carbs real not null,
+  fat real not null
+);
 `;
+
+const q = (s: string) => `'${s.replace(/'/g, "''")}'`;
+const FOODS_SQL = `insert into foods (name, serving, category, calories, protein, carbs, fat) values
+${SEED_FOODS.map(([n, sv, c, cal, p, cb, f]) => `(${q(n)}, ${q(sv)}, ${q(c)}, ${cal}, ${p}, ${cb}, ${f})`).join(",\n")}
+on conflict (name) do update set serving = excluded.serving, category = excluded.category,
+  calories = excluded.calories, protein = excluded.protein, carbs = excluded.carbs, fat = excluded.fat;`;
 
 const globalForDb = globalThis as unknown as { ironbiteDb?: Promise<Runner> };
 
@@ -83,14 +130,17 @@ async function connect(): Promise<Runner> {
     const sql = postgres(process.env.DATABASE_URL, { max: 3, prepare: false });
     run = async (q, p = []) => (await sql.unsafe(q, p as never[])) as unknown as Row[];
     await sql.unsafe(SCHEMA);
+    await sql.unsafe(FOODS_SQL);
   } else {
     if (process.env.VERCEL) throw new Error("DATABASE_URL is not set. Add a Postgres database in Vercel.");
     const { mkdir } = await import("node:fs/promises");
-    await mkdir("./.data", { recursive: true });
+    const dir = process.env.IRONBITE_DATA_DIR || "./.data.nosync";
+    await mkdir(dir, { recursive: true });
     const { PGlite } = await import("@electric-sql/pglite");
-    const db = await PGlite.create("./.data/pglite");
+    const db = await PGlite.create(`${dir}/pglite`);
     run = async (q, p = []) => (await db.query<Row>(q, p)).rows;
     await db.exec(SCHEMA);
+    await db.exec(FOODS_SQL);
   }
   return run;
 }

@@ -3,6 +3,10 @@
 Personal food + gym log, built as a phone-first web app (add it to the iPhone home screen).
 
 ## What works now
+- **Profiles**: one shared passcode, then a "Who's logging?" picker. Each profile has its own food log, saved meals, gym sets and goals; each phone remembers its pick.
+- **Foods**: ~120 built-in foods with calories, protein, carbs and fat per serving (`src/lib/foods-seed.ts`), scaled by servings.
+- **Macro breakdown**: grams, calories and share of protein/carbs/fat for the day, against goals.
+- **Goal calculator**: suggests calories and macros from sex, age, height, weight, activity and aim.
 - **Today view**: calorie ring, protein/carbs/fat bars, meals grouped by breakfast/lunch/dinner/snack, day-by-day history, logging streak.
 - **Log food** three ways:
   - **My meals**: one-tap re-logging of saved meals (×0.5 / ×1 / ×1.5 / ×2).
@@ -18,7 +22,7 @@ npm install
 echo "APP_PASSCODE=pick-something" > .env.local
 npm run dev
 ```
-Without `DATABASE_URL`, data lives in an embedded Postgres under `./.data` (git-ignored).
+Without `DATABASE_URL`, data lives in an embedded Postgres under `./.data.nosync` (git-ignored; the `.nosync` suffix keeps iCloud Drive from syncing and corrupting it).
 
 ## Deploy (Vercel)
 Env vars: `APP_PASSCODE`, `SESSION_SECRET` (any long random string), `DATABASE_URL` (Neon or Supabase Postgres),

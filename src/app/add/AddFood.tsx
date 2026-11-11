@@ -2,12 +2,12 @@
 
 import { useActionState, useState } from "react";
 import { useFormStatus } from "react-dom";
-import { addFood, deleteSavedMeal, logSavedMeal, type FormState } from "../actions";
-import type { SavedMeal } from "@/lib/data";
+import { addFood, deleteSavedMeal, logFood, logSavedMeal, type FormState } from "../actions";
+import type { Food, SavedMeal } from "@/lib/data";
 import { SLOTS, type Slot } from "@/lib/day";
 import { buildPrompt, parseReply, type Estimate } from "./claude";
 
-type Tab = "meals" | "quick" | "claude";
+type Tab = "foods" | "meals" | "quick" | "claude";
 const SLOT_LABEL: Record<Slot, string> = { breakfast: "Breakfast", lunch: "Lunch", dinner: "Dinner", snack: "Snack" };
 
 function Submit({ children, className = "btn-primary w-full" }: { children: React.ReactNode; className?: string }) {
@@ -15,9 +15,9 @@ function Submit({ children, className = "btn-primary w-full" }: { children: Reac
   return <button disabled={pending} className={className}>{pending ? "Saving…" : children}</button>;
 }
 
-export function AddFood({ day, initialSlot, meals }: { day: string; initialSlot: Slot; meals: SavedMeal[] }) {
+export function AddFood({ day, initialSlot, meals, foods }: { day: string; initialSlot: Slot; meals: SavedMeal[]; foods: Food[] }) {
   const [slot, setSlot] = useState<Slot>(initialSlot);
-  const [tab, setTab] = useState<Tab>(meals.length ? "meals" : "quick");
+  const [tab, setTab] = useState<Tab>(meals.length ? "meals" : "foods");
   const [prefill, setPrefill] = useState<(Estimate & { key: number }) | null>(null);
 
   return (
@@ -31,8 +31,8 @@ export function AddFood({ day, initialSlot, meals }: { day: string; initialSlot:
         ))}
       </div>
 
-      <div className="grid grid-cols-3 rounded-2xl bg-surface p-1 text-sm">
-        {([["meals", "My meals"], ["quick", "Quick add"], ["claude", "Ask Claude"]] as const).map(([t, label]) => (
+      <div className="grid grid-cols-4 rounded-2xl bg-surface p-1 text-sm">
+        {([["foods", "Foods"], ["meals", "My meals"], ["quick", "Quick add"], ["claude", "Ask Claude"]] as const).map(([t, label]) => (
           <button key={t} type="button" onClick={() => setTab(t)}
             className={`rounded-xl py-2 ${tab === t ? "bg-surface-2 font-semibold text-ink" : "text-muted"}`}>
             {label}
@@ -40,7 +40,8 @@ export function AddFood({ day, initialSlot, meals }: { day: string; initialSlot:
         ))}
       </div>
 
-      {tab === "meals" && <MyMeals day={day} slot={slot} meals={meals} onEmpty={() => setTab("quick")} />}
+      {tab === "foods" && <FoodList day={day} slot={slot} foods={foods} />}
+      {tab === "meals" && <MyMeals day={day} slot={slot} meals={meals} onEmpty={() => setTab("foods")} />}
       {tab === "quick" && <QuickAdd key={prefill?.key ?? 0} day={day} slot={slot} prefill={prefill} />}
       {tab === "claude" && (
         <AskClaude onEstimate={(e) => { setPrefill({ ...e, key: Date.now() }); setTab("quick"); }} />
@@ -56,7 +57,7 @@ function MyMeals({ day, slot, meals, onEmpty }: { day: string; slot: Slot; meals
     return (
       <div className="rounded-2xl border border-dashed border-line p-6 text-center text-sm text-muted">
         No saved meals yet. Log something with <b className="text-ink">“Save to My Meals”</b> ticked and it shows up here for one-tap logging.
-        <button onClick={onEmpty} className="mt-3 block w-full text-lime">Quick add →</button>
+        <button onClick={onEmpty} className="mt-3 block w-full text-lime">Browse foods →</button>
       </div>
     );
   }
@@ -182,6 +183,80 @@ function AskClaude({ onEstimate }: { onEstimate: (e: Estimate) => void }) {
         {error && <p className="mt-2 text-sm text-danger">{error}</p>}
         <button type="button" onClick={useReply} disabled={!reply.trim()} className="btn-primary mt-3 w-full">Use this estimate</button>
       </div>
+    </div>
+  );
+}
+
+const QTYS = [0.5, 1, 1.5, 2, 3];
+
+function FoodList({ day, slot, foods }: { day: string; slot: Slot; foods: Food[] }) {
+  const [q, setQ] = useState("");
+  const [cat, setCat] = useState<string | null>(null);
+  const [openId, setOpenId] = useState<number | null>(null);
+  const [qty, setQty] = useState(1);
+  const cats = [...new Set(foods.map((f) => f.category))];
+  const words = q.toLowerCase().split(/\s+/).filter(Boolean);
+  const shown = foods.filter((f) => (!cat || f.category === cat) && words.every((w) => f.name.toLowerCase().includes(w)));
+  const r = (n: number) => Math.round(n * qty * 10) / 10;
+
+  return (
+    <div className="space-y-3">
+      <input className="field" placeholder={`Search ${foods.length} foods`} value={q} onChange={(e) => setQ(e.target.value)} />
+      <div className="flex gap-2 overflow-x-auto pb-1">
+        {cats.map((c) => (
+          <button key={c} type="button" onClick={() => setCat(cat === c ? null : c)}
+            className={`rounded-full border px-3 py-1.5 text-sm whitespace-nowrap ${cat === c ? "border-lime bg-lime text-bg font-semibold" : "border-line bg-surface text-muted"}`}>
+            {c}
+          </button>
+        ))}
+      </div>
+      <ul className="divide-y divide-line overflow-hidden rounded-2xl border border-line bg-surface">
+        {shown.map((f) => {
+          const open = f.id === openId;
+          return (
+            <li key={f.id}>
+              <button type="button" onClick={() => { setOpenId(open ? null : f.id); setQty(1); }} className="flex w-full items-center gap-3 px-4 py-3 text-left" aria-expanded={open}>
+                <div className="min-w-0 flex-1">
+                  <div className="truncate">{f.name}</div>
+                  <div className="text-xs text-muted tabular-nums">
+                    {f.serving} · <span className="text-protein">P {f.protein}</span> · <span className="text-carbs">C {f.carbs}</span> · <span className="text-fat">F {f.fat}</span>
+                  </div>
+                </div>
+                <div className="tabular-nums font-semibold">{Math.round(f.calories)}</div>
+              </button>
+              {open && (
+                <form action={logFood} className="space-y-3 bg-surface-2 px-4 py-3">
+                  <input type="hidden" name="food_id" value={f.id} />
+                  <input type="hidden" name="day" value={day} />
+                  <input type="hidden" name="slot" value={slot} />
+                  <input type="hidden" name="qty" value={qty} />
+                  <div className="flex items-center gap-2">
+                    <span className="text-xs text-muted">Servings</span>
+                    {QTYS.map((n) => (
+                      <button key={n} type="button" onClick={() => setQty(n)}
+                        className={`rounded-lg px-2.5 py-1.5 text-sm tabular-nums ${qty === n ? "bg-lime font-bold text-bg" : "bg-surface text-muted"}`}>
+                        {n}
+                      </button>
+                    ))}
+                    <input type="number" inputMode="decimal" step="any" min="0.1" max="20" value={qty} aria-label="Custom servings"
+                      onChange={(e) => setQty(Math.min(20, Math.max(0, Number(e.target.value) || 0)))}
+                      className="w-14 rounded-lg border border-line bg-surface px-2 py-1.5 text-center text-sm tabular-nums" />
+                  </div>
+                  <div className="grid grid-cols-4 gap-2 text-center text-sm tabular-nums">
+                    <div><b className="block text-lg">{Math.round(f.calories * qty)}</b><span className="text-xs text-muted">cal</span></div>
+                    <div><b className="block text-lg text-protein">{r(f.protein)}g</b><span className="text-xs text-muted">protein</span></div>
+                    <div><b className="block text-lg text-carbs">{r(f.carbs)}g</b><span className="text-xs text-muted">carbs</span></div>
+                    <div><b className="block text-lg text-fat">{r(f.fat)}g</b><span className="text-xs text-muted">fat</span></div>
+                  </div>
+                  <Submit>Add to {SLOT_LABEL[slot].toLowerCase()}</Submit>
+                </form>
+              )}
+            </li>
+          );
+        })}
+        {!shown.length && <li className="px-4 py-3 text-sm text-muted">Not in the list. Use Quick add or Ask Claude.</li>}
+      </ul>
+      <p className="px-1 text-xs text-muted">Typical values per serving. Brands and restaurant portions vary.</p>
     </div>
   );
 }

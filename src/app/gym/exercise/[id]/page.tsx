@@ -5,10 +5,10 @@ import { prettyDay } from "@/lib/day";
 import { e1rm, getExercise, getExerciseHistory, type GymSet } from "@/lib/gym";
 
 export default async function ExercisePage({ params }: PageProps<"/gym/exercise/[id]">) {
-  await requireUser();
+  const me = await requireUser();
   const id = Number((await params).id);
   if (!Number.isInteger(id)) notFound();
-  const [ex, history] = await Promise.all([getExercise(id), getExerciseHistory(id)]);
+  const [ex, history] = await Promise.all([getExercise(id), getExerciseHistory(me.id, id)]);
   if (!ex) notFound();
 
   const sessions = new Map<string, GymSet[]>();

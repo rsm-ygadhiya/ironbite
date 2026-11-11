@@ -5,11 +5,11 @@ import { listExercises } from "@/lib/gym";
 import { Picker } from "./Picker";
 
 export default async function PickPage({ searchParams }: PageProps<"/gym/pick">) {
-  await requireUser();
+  const me = await requireUser();
   const sp = await searchParams;
   const day = isISODay(sp.day) ? sp.day : todayISO();
   const added = String(sp.add ?? "").split(",").filter((s) => /^\d+$/.test(s));
-  const exercises = await listExercises();
+  const exercises = await listExercises(me.id);
   const back = ["/gym?", day === todayISO() ? "" : `day=${day}&`, added.length ? `add=${added.join(",")}` : ""].join("").replace(/[?&]$/, "");
   return (
     <main className="pt-safe px-4 pb-16">

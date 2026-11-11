@@ -1,10 +1,12 @@
 import Link from "next/link";
-import { getEntries, getGoals, getLogStreak, totalsOf, type Entry } from "@/lib/data";
+import { getEntries, getLogStreak, totalsOf, type Entry } from "@/lib/data";
 import { isISODay, prettyDay, shiftDay, todayISO, SLOTS } from "@/lib/day";
 import { requireUser } from "@/lib/auth";
 import { deleteEntry } from "./actions";
 import { MacroBar, Ring } from "@/components/Ring";
 import { BottomBar } from "@/components/BottomBar";
+import { ProfileChip } from "@/components/ProfileChip";
+import { MacroSplit } from "@/components/MacroSplit";
 
 const SLOT_LABEL = { breakfast: "Breakfast", lunch: "Lunch", dinner: "Dinner", snack: "Snacks" } as const;
 
@@ -26,11 +28,12 @@ function cheer(eaten: number, goal: number | null, count: number): string {
 }
 
 export default async function Home({ searchParams }: PageProps<"/">) {
-  await requireUser();
+  const me = await requireUser();
+  const goals = me;
   const sp = await searchParams;
   const today = todayISO();
   const day = isISODay(sp.day) ? sp.day : today;
-  const [entries, goals, streak] = await Promise.all([getEntries(day), getGoals(), getLogStreak(today)]);
+  const [entries, streak] = await Promise.all([getEntries(me.id, day), getLogStreak(me.id, today)]);
   const t = totalsOf(entries);
   const goal = goals.calorie_goal;
   const left = goal ? goal - t.calories : null;
@@ -50,9 +53,8 @@ export default async function Home({ searchParams }: PageProps<"/">) {
           >
             🔥 {streak}
           </span>
-          <Link href="/settings" className="rounded-full border border-line bg-surface px-3 py-1 text-sm" aria-label="Goals">
-            Goals
-          </Link>
+          <Link href="/settings" className="rounded-full border border-line bg-surface px-3 py-1 text-sm">Goals</Link>
+          <ProfileChip name={me.name} />
         </div>
       </header>
 
@@ -98,6 +100,8 @@ export default async function Home({ searchParams }: PageProps<"/">) {
           <MacroBar label="Fat" value={t.fat} goal={goals.fat_goal} color="var(--fat)" />
         </div>
       </section>
+
+      <MacroSplit totals={t} goals={goals} entries={entries} />
 
       {SLOTS.map((slot) => {
         const list = bySlot[slot];
