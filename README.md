@@ -9,6 +9,7 @@ Personal food + gym log, built as a phone-first web app (add it to the iPhone ho
   - **Quick add**: name + calories (+ optional macros), optionally saved to My meals.
   - **Ask Claude** (no API key needed): describe the meal → *Open in Claude* → paste the reply back → the estimate fills Quick add.
 - **Goals**: calories and macros, all optional.
+- **Gym**: pick an exercise, log sets (weight × reps, blank weight = bodyweight). Inputs prefill from last time, PRs are flagged, a rest timer starts after each set, and each exercise has a progress page (est. 1RM trend + history). Week strip and weekly streak.
 - Single-user passcode login.
 
 ## Run locally
@@ -27,6 +28,6 @@ optional `APP_TIME_ZONE` (default `America/Los_Angeles`). Tables are created aut
 1. ~~Food log + totals + goals~~
 2. Food database search (Open Food Facts / USDA)
 3. ~~Ask Claude copy/paste~~
-4. Gym: sets × reps × weight, PRs, "same as last time", rest timer
+4. ~~Gym: sets × reps × weight, PRs, last-time prefill, rest timer, per-exercise progress~~
 5. Streaks, charts, weekly recap
 6. Apple Watch data via an iOS Shortcut → `/api/health`

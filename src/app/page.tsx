@@ -4,6 +4,7 @@ import { isISODay, prettyDay, shiftDay, todayISO, SLOTS } from "@/lib/day";
 import { requireUser } from "@/lib/auth";
 import { deleteEntry } from "./actions";
 import { MacroBar, Ring } from "@/components/Ring";
+import { BottomBar } from "@/components/BottomBar";
 
 const SLOT_LABEL = { breakfast: "Breakfast", lunch: "Lunch", dinner: "Dinner", snack: "Snacks" } as const;
 
@@ -37,7 +38,7 @@ export default async function Home({ searchParams }: PageProps<"/">) {
   const dayQ = day === today ? "" : `day=${day}&`;
 
   return (
-    <main className="pt-safe px-4 pb-32">
+    <main className="pt-safe px-4 pb-44">
       <header className="flex items-center justify-between py-2">
         <h1 className="font-display text-2xl tracking-tight">
           IRON<span className="text-lime">BITE</span>
@@ -134,13 +135,10 @@ export default async function Home({ searchParams }: PageProps<"/">) {
         );
       })}
 
-      <div className="pb-safe fixed inset-x-0 bottom-0 bg-gradient-to-t from-bg via-bg/95 to-transparent px-4 pt-6">
-        <div className="mx-auto max-w-md">
-          <Link href={`/add${dayQ ? `?${dayQ.slice(0, -1)}` : ""}`} className="btn-primary block text-center text-lg">
-            + Log food
-          </Link>
-        </div>
-      </div>
+      <BottomBar
+        active="food"
+        cta={<Link href={`/add${dayQ ? `?${dayQ.slice(0, -1)}` : ""}`} className="btn-primary block text-center text-lg">+ Log food</Link>}
+      />
     </main>
   );
 }
