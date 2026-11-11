@@ -1,36 +1,32 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Ironbite
 
-## Getting Started
+Personal food + gym log, built as a phone-first web app (add it to the iPhone home screen).
 
-First, run the development server:
+## What works now
+- **Today view**: calorie ring, protein/carbs/fat bars, meals grouped by breakfast/lunch/dinner/snack, day-by-day history, logging streak.
+- **Log food** three ways:
+  - **My meals**: one-tap re-logging of saved meals (×0.5 / ×1 / ×1.5 / ×2).
+  - **Quick add**: name + calories (+ optional macros), optionally saved to My meals.
+  - **Ask Claude** (no API key needed): describe the meal → *Open in Claude* → paste the reply back → the estimate fills Quick add.
+- **Goals**: calories and macros, all optional.
+- Single-user passcode login.
 
+## Run locally
 ```bash
+npm install
+echo "APP_PASSCODE=pick-something" > .env.local
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
 ```
+Without `DATABASE_URL`, data lives in an embedded Postgres under `./.data` (git-ignored).
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+## Deploy (Vercel)
+Env vars: `APP_PASSCODE`, `SESSION_SECRET` (any long random string), `DATABASE_URL` (Neon or Supabase Postgres),
+optional `APP_TIME_ZONE` (default `America/Los_Angeles`). Tables are created automatically on first request.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
-
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
-
-## Learn More
-
-To learn more about Next.js, take a look at the following resources:
-
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
-
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
-
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+## Roadmap
+1. ~~Food log + totals + goals~~
+2. Food database search (Open Food Facts / USDA)
+3. ~~Ask Claude copy/paste~~
+4. Gym: sets × reps × weight, PRs, "same as last time", rest timer
+5. Streaks, charts, weekly recap
+6. Apple Watch data via an iOS Shortcut → `/api/health`

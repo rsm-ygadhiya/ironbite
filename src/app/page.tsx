@@ -1,69 +1,146 @@
-import Image from "next/image";
+import Link from "next/link";
+import { getEntries, getGoals, getLogStreak, totalsOf, type Entry } from "@/lib/data";
+import { isISODay, prettyDay, shiftDay, todayISO, SLOTS } from "@/lib/day";
+import { requireUser } from "@/lib/auth";
+import { deleteEntry } from "./actions";
+import { MacroBar, Ring } from "@/components/Ring";
 
-export default function Home() {
+const SLOT_LABEL = { breakfast: "Breakfast", lunch: "Lunch", dinner: "Dinner", snack: "Snacks" } as const;
+
+function macroLine(e: Entry): string {
+  return ([["P", e.protein], ["C", e.carbs], ["F", e.fat]] as const)
+    .filter(([, v]) => v != null)
+    .map(([k, v]) => `${k} ${Math.round(v!)}`)
+    .join(" · ");
+}
+
+function cheer(eaten: number, goal: number | null, count: number): string {
+  if (count === 0) return "Nothing logged yet. First bite counts.";
+  if (!goal) return "Logging is the habit. Set a goal when you're ready.";
+  const left = goal - eaten;
+  if (left > goal * 0.5) return "Plenty of room left today.";
+  if (left > 150) return "On track. Keep it steady.";
+  if (left >= -100) return "Right on target. Nice.";
+  return "Over today, and that's fine. Tomorrow resets.";
+}
+
+export default async function Home({ searchParams }: PageProps<"/">) {
+  await requireUser();
+  const sp = await searchParams;
+  const today = todayISO();
+  const day = isISODay(sp.day) ? sp.day : today;
+  const [entries, goals, streak] = await Promise.all([getEntries(day), getGoals(), getLogStreak(today)]);
+  const t = totalsOf(entries);
+  const goal = goals.calorie_goal;
+  const left = goal ? goal - t.calories : null;
+  const bySlot = Object.fromEntries(SLOTS.map((s) => [s, entries.filter((e) => e.slot === s)])) as Record<string, Entry[]>;
+  const dayQ = day === today ? "" : `day=${day}&`;
+
   return (
-    <div className="flex flex-col flex-1 items-center justify-center bg-zinc-50 font-sans dark:bg-black">
-      <main className="flex flex-1 w-full max-w-3xl flex-col items-center justify-between py-32 px-16 bg-white dark:bg-black sm:items-start">
-        <Image
-          className="dark:invert h-5 w-[100px]"
-          src="/next.svg"
-          alt="Next.js logo"
-          width={100}
-          height={20}
-          priority
-        />
-        <div className="flex flex-col items-center gap-6 text-center sm:items-start sm:text-left">
-          <h1 className="max-w-xs text-3xl font-semibold leading-10 tracking-tight text-black dark:text-zinc-50">
-            To get started, edit the{" "}
-            <code className="rounded bg-black/[.06] px-1.5 py-0.5 font-mono text-[0.9em] dark:bg-white/[.08]">
-              page.tsx
-            </code>{" "}
-            file.
-          </h1>
-          <p className="max-w-md text-lg leading-8 text-zinc-600 dark:text-zinc-400">
-            Looking for a starting point or more instructions? Head over to{" "}
-            <a
-              href="https://vercel.com/templates?framework=next.js&utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Templates
-            </a>{" "}
-            or the{" "}
-            <a
-              href="https://nextjs.org/learn?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Learning
-            </a>{" "}
-            center.
-          </p>
-        </div>
-        <div className="flex flex-col gap-4 text-base font-medium sm:flex-row">
-          <a
-            className="flex h-12 w-full items-center justify-center gap-2 rounded-full bg-foreground px-5 text-background transition-colors hover:bg-[#383838] dark:hover:bg-[#ccc] md:w-[158px]"
-            href="https://vercel.com/new?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
+    <main className="pt-safe px-4 pb-32">
+      <header className="flex items-center justify-between py-2">
+        <h1 className="font-display text-2xl tracking-tight">
+          IRON<span className="text-lime">BITE</span>
+        </h1>
+        <div className="flex items-center gap-2">
+          <span
+            className="rounded-full border border-line bg-surface px-3 py-1 text-sm tabular-nums"
+            title="Days in a row with food logged"
           >
-            <Image
-              className="dark:invert h-[14px] w-4"
-              src="/vercel.svg"
-              alt="Vercel logomark"
-              width={16}
-              height={14}
-            />
-            Deploy Now
-          </a>
-          <a
-            className="flex h-12 w-full items-center justify-center rounded-full border border-solid border-black/[.08] px-5 transition-colors hover:border-transparent hover:bg-black/[.04] dark:border-white/[.145] dark:hover:bg-[#1a1a1a] md:w-[158px]"
-            href="https://nextjs.org/docs?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Documentation
-          </a>
+            🔥 {streak}
+          </span>
+          <Link href="/settings" className="rounded-full border border-line bg-surface px-3 py-1 text-sm" aria-label="Goals">
+            Goals
+          </Link>
         </div>
-      </main>
-    </div>
+      </header>
+
+      <nav className="mt-2 flex items-center justify-between">
+        <Link href={`/?day=${shiftDay(day, -1)}`} className="grid size-10 place-items-center rounded-full bg-surface text-xl" aria-label="Previous day">‹</Link>
+        <Link href="/" className="font-semibold">{prettyDay(day)}</Link>
+        {day < today ? (
+          <Link href={`/?day=${shiftDay(day, 1)}`} className="grid size-10 place-items-center rounded-full bg-surface text-xl" aria-label="Next day">›</Link>
+        ) : (
+          <span className="size-10" />
+        )}
+      </nav>
+
+      <section className="mt-4 rounded-3xl border border-line bg-surface p-5">
+        <div className="relative mx-auto grid w-fit place-items-center">
+          <Ring value={t.calories} goal={goal} />
+          <div className="absolute text-center">
+            {left !== null ? (
+              <>
+                <div className={`font-display text-5xl tabular-nums ${left < 0 ? "text-danger" : ""}`}>{Math.abs(left)}</div>
+                <div className="text-sm text-muted">{left < 0 ? "over" : "left"}</div>
+              </>
+            ) : (
+              <>
+                <div className="font-display text-5xl tabular-nums">{t.calories}</div>
+                <div className="text-sm text-muted">eaten</div>
+              </>
+            )}
+          </div>
+        </div>
+        <div className="mt-3 flex justify-center gap-6 text-sm">
+          <span><b className="tabular-nums">{t.calories}</b> <span className="text-muted">eaten</span></span>
+          {goal ? (
+            <span><b className="tabular-nums">{goal}</b> <span className="text-muted">goal</span></span>
+          ) : (
+            <Link href="/settings" className="text-lime underline-offset-2 hover:underline">Set a goal →</Link>
+          )}
+        </div>
+        <p className="mt-2 text-center text-sm text-muted">{cheer(t.calories, goal, entries.length)}</p>
+        <div className="mt-5 flex gap-4">
+          <MacroBar label="Protein" value={t.protein} goal={goals.protein_goal} color="var(--protein)" />
+          <MacroBar label="Carbs" value={t.carbs} goal={goals.carbs_goal} color="var(--carbs)" />
+          <MacroBar label="Fat" value={t.fat} goal={goals.fat_goal} color="var(--fat)" />
+        </div>
+      </section>
+
+      {SLOTS.map((slot) => {
+        const list = bySlot[slot];
+        const cals = list.reduce((s, e) => s + e.calories, 0);
+        return (
+          <section key={slot} className="mt-4">
+            <div className="flex items-center justify-between px-1">
+              <h2 className="font-semibold">
+                {SLOT_LABEL[slot]} {cals > 0 && <span className="ml-1 text-sm font-normal text-muted tabular-nums">{cals} cal</span>}
+              </h2>
+              <Link href={`/add?${dayQ}slot=${slot}`} className="text-sm text-lime">+ Add</Link>
+            </div>
+            {list.length > 0 && (
+              <ul className="mt-2 divide-y divide-line overflow-hidden rounded-2xl border border-line bg-surface">
+                {list.map((e) => (
+                  <li key={e.id} className="flex items-center gap-3 px-4 py-3">
+                    <div className="min-w-0 flex-1">
+                      <div className="truncate">
+                        {e.name}
+                        {e.servings !== 1 && <span className="text-muted"> ×{e.servings}</span>}
+                        {e.source === "claude" && <span className="ml-1.5 rounded bg-surface-2 px-1.5 py-0.5 text-[10px] text-muted">est.</span>}
+                      </div>
+                      {macroLine(e) && <div className="text-xs text-muted tabular-nums">{macroLine(e)}</div>}
+                    </div>
+                    <div className="tabular-nums font-semibold">{e.calories}</div>
+                    <form action={deleteEntry}>
+                      <input type="hidden" name="id" value={e.id} />
+                      <button className="grid size-8 place-items-center rounded-full text-muted hover:bg-surface-2 hover:text-danger" aria-label={`Delete ${e.name}`}>×</button>
+                    </form>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+        );
+      })}
+
+      <div className="pb-safe fixed inset-x-0 bottom-0 bg-gradient-to-t from-bg via-bg/95 to-transparent px-4 pt-6">
+        <div className="mx-auto max-w-md">
+          <Link href={`/add${dayQ ? `?${dayQ.slice(0, -1)}` : ""}`} className="btn-primary block text-center text-lg">
+            + Log food
+          </Link>
+        </div>
+      </div>
+    </main>
   );
 }
