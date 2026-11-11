@@ -6,6 +6,7 @@ import { addFood, deleteSavedMeal, logFood, logSavedMeal, type FormState } from 
 import type { Food, SavedMeal } from "@/lib/data";
 import { SLOTS, type Slot } from "@/lib/day";
 import { buildPrompt, parseReply, type Estimate } from "./claude";
+import { ScanLabel } from "./ScanLabel";
 
 type Tab = "foods" | "meals" | "quick" | "claude";
 const SLOT_LABEL: Record<Slot, string> = { breakfast: "Breakfast", lunch: "Lunch", dinner: "Dinner", snack: "Snack" };
@@ -42,9 +43,14 @@ export function AddFood({ day, initialSlot, meals, foods }: { day: string; initi
 
       {tab === "foods" && <FoodList day={day} slot={slot} foods={foods} />}
       {tab === "meals" && <MyMeals day={day} slot={slot} meals={meals} onEmpty={() => setTab("foods")} />}
-      {tab === "quick" && <QuickAdd key={prefill?.key ?? 0} day={day} slot={slot} prefill={prefill} />}
+      {tab === "quick" && (
+        <>
+          <ScanLabel onEstimate={(e) => setPrefill({ ...e, key: Date.now() })} />
+          <QuickAdd key={prefill?.key ?? 0} day={day} slot={slot} prefill={prefill} />
+        </>
+      )}
       {tab === "claude" && (
-        <AskClaude onEstimate={(e) => { setPrefill({ ...e, key: Date.now() }); setTab("quick"); }} />
+        <AskClaude onEstimate={(e) => { setPrefill({ ...e, from: "claude", key: Date.now() }); setTab("quick"); }} />
       )}
     </div>
   );
@@ -108,11 +114,13 @@ function QuickAdd({ day, slot, prefill }: { day: string; slot: Slot; prefill: Es
     <form action={action} className="space-y-3">
       <input type="hidden" name="day" value={day} />
       <input type="hidden" name="slot" value={slot} />
-      <input type="hidden" name="source" value={prefill ? "claude" : "manual"} />
+      <input type="hidden" name="source" value={prefill?.from ?? "manual"} />
       {prefill && (
-        <p className="rounded-xl bg-surface-2 px-3 py-2 text-sm text-muted">Claude’s estimate is filled in. Adjust anything that looks off.</p>
+        <p className="rounded-xl bg-surface-2 px-3 py-2 text-sm text-muted">
+          {prefill.from === "label" ? "Filled in from the label. Name it and check the numbers against the photo." : "Claude’s estimate is filled in. Adjust anything that looks off."}
+        </p>
       )}
-      <input name="name" className="field" placeholder="What was it? e.g. Chipotle chicken bowl" defaultValue={prefill?.name ?? ""} autoFocus={!prefill} required />
+      <input name="name" className="field" placeholder="What was it? e.g. Chipotle chicken bowl" defaultValue={prefill?.name ?? ""} autoFocus={!prefill || prefill.from === "label"} required />
       <label className="block">
         <span className="mb-1 block text-xs text-muted">Calories</span>
         <input name="calories" type="number" inputMode="numeric" className="field font-display text-2xl" placeholder="0" defaultValue={r(prefill?.calories)} required />

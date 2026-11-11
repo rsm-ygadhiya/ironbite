@@ -11,7 +11,7 @@ export function buildPrompt(description: string): string {
   ].join("\n");
 }
 
-export type Estimate = { name?: string; calories: number; protein?: number; carbs?: number; fat?: number };
+export type Estimate = { name?: string; calories?: number; protein?: number; carbs?: number; fat?: number; from?: "claude" | "label" };
 
 function toNum(v: unknown): number | undefined {
   const n = typeof v === "number" ? v : typeof v === "string" ? parseFloat(v.replace(/[^\d.]/g, "")) : NaN;

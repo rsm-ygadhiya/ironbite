@@ -5,6 +5,7 @@ Personal food + gym log, built as a phone-first web app (add it to the iPhone ho
 ## What works now
 - **Profiles**: one shared passcode, then a "Who's logging?" picker. Each profile has its own food log, saved meals, gym sets and goals; each phone remembers its pick.
 - **Foods**: ~120 built-in foods with calories, protein, carbs and fat per serving (`src/lib/foods-seed.ts`), scaled by servings.
+- **Scan a nutrition label**: in Quick add, take a photo of a Nutrition Facts panel; Tesseract (WebAssembly) reads it in the browser, `src/app/add/label.ts` pulls out calories/protein/carbs/fat, you pick servings and confirm. No API key; the photo stays on the device (the recognition engine itself downloads from a CDN on first use).
 - **Macro breakdown**: grams, calories and share of protein/carbs/fat for the day, against goals.
 - **Goal calculator**: suggests calories and macros from sex, age, height, weight, activity and aim.
 - **Today view**: calorie ring, protein/carbs/fat bars, meals grouped by breakfast/lunch/dinner/snack, day-by-day history, logging streak.

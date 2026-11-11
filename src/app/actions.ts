@@ -110,7 +110,8 @@ export async function addFood(_: FormState, formData: FormData): Promise<FormSta
   }
   if (!name) return { error: "Give it a name, even a rough one." };
   if (!isISODay(day) || !isSlot(slot)) return { error: "Something's off with the date or meal." };
-  const source = text(formData.get("source"), 20) === "claude" ? "claude" : "manual";
+  const given = text(formData.get("source"), 20);
+  const source = given === "claude" || given === "label" ? given : "manual";
   const [calories, protein, carbs, fat] = values;
 
   let mealId: number | null = null;
