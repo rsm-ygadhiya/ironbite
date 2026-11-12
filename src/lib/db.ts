@@ -113,6 +113,33 @@ create table if not exists foods (
   carbs real not null,
   fat real not null
 );
+
+-- Scale readings (one per profile per day) and the coaching program built on them.
+create table if not exists weigh_ins (
+  profile_id int not null,
+  day text not null,
+  weight_lb real not null,
+  created_at timestamptz not null default now(),
+  primary key (profile_id, day)
+);
+alter table profiles add column if not exists goal_rate real;
+alter table profiles add column if not exists goal_weight_lb real;
+alter table profiles add column if not exists last_checkin text;
+create table if not exists checkins (
+  id serial primary key,
+  profile_id int not null,
+  day text not null,
+  expenditure int not null,
+  trend_lb real,
+  avg_intake int,
+  calorie_goal int,
+  protein_goal int,
+  carbs_goal int,
+  fat_goal int,
+  accepted boolean not null default true,
+  created_at timestamptz not null default now()
+);
+create index if not exists checkins_profile_day on checkins (profile_id, day);
 `;
 
 const q = (s: string) => `'${s.replace(/'/g, "''")}'`;

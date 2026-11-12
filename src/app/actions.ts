@@ -6,7 +6,9 @@ import { revalidatePath } from "next/cache";
 import { query } from "@/lib/db";
 import { PROFILE_COOKIE, requireSession, requireUser } from "@/lib/auth";
 import { SESSION_COOKIE, sessionToken } from "@/lib/session";
-import { isISODay, isSlot, todayISO } from "@/lib/day";
+import { isISODay, isSlot, shiftDay, todayISO } from "@/lib/day";
+import { getProgress } from "@/lib/progress";
+import { lookupBarcode, searchOnline, type OnlineFood } from "@/lib/off";
 
 export type FormState = { error?: string } | undefined;
 
@@ -111,7 +113,7 @@ export async function addFood(_: FormState, formData: FormData): Promise<FormSta
   if (!name) return { error: "Give it a name, even a rough one." };
   if (!isISODay(day) || !isSlot(slot)) return { error: "Something's off with the date or meal." };
   const given = text(formData.get("source"), 20);
-  const source = given === "claude" || given === "label" ? given : "manual";
+  const source = given === "claude" || given === "label" || given === "online" ? given : "manual";
   const [calories, protein, carbs, fat] = values;
 
   let mealId: number | null = null;
@@ -181,6 +183,42 @@ export async function deleteEntry(formData: FormData) {
   revalidatePath("/");
 }
 
+/** Copy one meal slot's entries from another day (e.g. yesterday's breakfast) onto `day`. */
+export async function copySlot(formData: FormData) {
+  const me = await requireUser();
+  const from = text(formData.get("from"), 10);
+  const day = text(formData.get("day"), 10);
+  const slot = text(formData.get("slot"), 20);
+  if (!isISODay(from) || !isISODay(day) || !isSlot(slot) || from === day) return;
+  await query(
+    `insert into food_entries (profile_id, day, slot, name, calories, protein, carbs, fat, servings, source, meal_id)
+     select profile_id, $3, slot, name, calories, protein, carbs, fat, servings, source, meal_id
+       from food_entries where profile_id = $1 and day = $2 and slot = $4 order by created_at, id`,
+    [me.id, from, day, slot],
+  );
+  revalidatePath("/");
+}
+
+// ---------- online food database ----------
+
+export type OnlineResult = { foods: OnlineFood[]; error?: string };
+
+export async function searchOnlineFoods(q: string): Promise<OnlineResult> {
+  await requireUser();
+  const term = String(q ?? "").trim().slice(0, 80);
+  if (term.length < 2) return { foods: [] };
+  try {
+    // A string of digits is treated as a barcode.
+    if (/^\d{8,14}$/.test(term)) {
+      const f = await lookupBarcode(term);
+      return f ? { foods: [f] } : { foods: [], error: "That barcode isn't in the database. Try Quick add or scan the label." };
+    }
+    return { foods: await searchOnline(term) };
+  } catch {
+    return { foods: [], error: "Couldn't reach the food database. Try again in a moment." };
+  }
+}
+
 export async function deleteSavedMeal(formData: FormData) {
   const me = await requireUser();
   const id = Number(formData.get("id"));
@@ -205,7 +243,10 @@ export async function saveGoals(_: FormState, formData: FormData): Promise<FormS
       num(formData.get("carbs_goal"), { max: 1500 }),
       num(formData.get("fat_goal"), { max: 1000 }),
     ].map((v) => (v == null ? null : Math.round(v)));
-    body = [num(formData.get("age"), { max: 120 }), num(formData.get("height_cm"), { max: 260 }), num(formData.get("weight_lb"), { max: 900 })];
+    body = [
+      num(formData.get("age"), { max: 120 }), num(formData.get("height_cm"), { max: 260 }), num(formData.get("weight_lb"), { max: 900 }),
+      num(formData.get("goal_rate"), { max: 3 }), num(formData.get("goal_weight_lb"), { max: 900 }),
+    ];
   } catch {
     return { error: "Those have to be numbers of zero or more, or left blank." };
   }
@@ -215,11 +256,73 @@ export async function saveGoals(_: FormState, formData: FormData): Promise<FormS
   };
   await query(
     `update profiles set calorie_goal = $1, protein_goal = $2, carbs_goal = $3, fat_goal = $4,
-            age = $5, height_cm = $6, weight_lb = $7, sex = $8, activity = $9, aim = $10 where id = $11`,
-    [...g, body[0] == null ? null : Math.round(body[0]), body[1], body[2], pick("sex", SEXES), pick("activity", ACTIVITIES), pick("aim", AIMS), me.id],
+            age = $5, height_cm = $6, weight_lb = $7, sex = $8, activity = $9, aim = $10,
+            goal_rate = $11, goal_weight_lb = $12 where id = $13`,
+    [...g, body[0] == null ? null : Math.round(body[0]), body[1], body[2], pick("sex", SEXES), pick("activity", ACTIVITIES), pick("aim", AIMS),
+      body[3], body[4] || null, me.id],
   );
-  revalidatePath("/");
-  redirect("/");
+  revalidatePath("/", "layout");
+  redirect(text(formData.get("next"), 20) === "progress" ? "/progress" : "/");
+}
+
+// ---------- weight & coaching ----------
+
+export async function logWeight(_: FormState, formData: FormData): Promise<FormState> {
+  const me = await requireUser();
+  const day = text(formData.get("day"), 10) || todayISO();
+  let lb: number | null;
+  try {
+    lb = num(formData.get("weight_lb"), { required: true, max: 900 });
+  } catch {
+    return { error: "Type your weight in pounds." };
+  }
+  if (!isISODay(day) || day > shiftDay(todayISO(), 1)) return { error: "That date doesn't look right." };
+  if (lb! < 50) return { error: "That looks too low to be a body weight in pounds." };
+  await query(
+    `insert into weigh_ins (profile_id, day, weight_lb) values ($1, $2, $3)
+     on conflict (profile_id, day) do update set weight_lb = excluded.weight_lb`,
+    [me.id, day, lb],
+  );
+  // Keep the profile's body weight on the latest reading so formula estimates stay current.
+  await query(
+    `update profiles set weight_lb = (select weight_lb from weigh_ins where profile_id = $1 order by day desc limit 1) where id = $1`,
+    [me.id],
+  );
+  revalidatePath("/", "layout");
+  return undefined;
+}
+
+export async function deleteWeight(formData: FormData) {
+  const me = await requireUser();
+  const day = text(formData.get("day"), 10);
+  if (isISODay(day)) await query("delete from weigh_ins where profile_id = $1 and day = $2", [me.id, day]);
+  revalidatePath("/", "layout");
+}
+
+/** Weekly check-in: record the current expenditure estimate and, if accepted, move the targets to match it. */
+export async function completeCheckin(formData: FormData) {
+  const me = await requireUser();
+  const today = todayISO();
+  const p = await getProgress(me, today);
+  if (!p.proposal || !p.expenditure) return;
+  const accept = formData.get("accept") === "1";
+  const t = accept ? p.proposal : { calorie_goal: me.calorie_goal, protein_goal: me.protein_goal, carbs_goal: me.carbs_goal, fat_goal: me.fat_goal };
+  await query(
+    `insert into checkins (profile_id, day, expenditure, trend_lb, avg_intake, calorie_goal, protein_goal, carbs_goal, fat_goal, accepted)
+     values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
+    [me.id, today, p.expenditure.kcal, p.trendNow, p.expenditure.avgIntake == null ? null : Math.round(p.expenditure.avgIntake),
+      t.calorie_goal, t.protein_goal, t.carbs_goal, t.fat_goal, accept],
+  );
+  if (accept) {
+    await query(
+      "update profiles set calorie_goal = $1, protein_goal = $2, carbs_goal = $3, fat_goal = $4, last_checkin = $5 where id = $6",
+      [t.calorie_goal, t.protein_goal, t.carbs_goal, t.fat_goal, today, me.id],
+    );
+  } else {
+    await query("update profiles set last_checkin = $1 where id = $2", [today, me.id]);
+  }
+  revalidatePath("/", "layout");
+  redirect("/progress");
 }
 
 // ---------- gym ----------

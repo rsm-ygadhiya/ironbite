@@ -7,8 +7,9 @@ import type { Food, SavedMeal } from "@/lib/data";
 import { SLOTS, type Slot } from "@/lib/day";
 import { buildPrompt, parseReply, type Estimate } from "./claude";
 import { ScanLabel } from "./ScanLabel";
+import { OnlineSearch } from "./OnlineSearch";
 
-type Tab = "foods" | "meals" | "quick" | "claude";
+type Tab = "foods" | "online" | "meals" | "quick" | "claude";
 const SLOT_LABEL: Record<Slot, string> = { breakfast: "Breakfast", lunch: "Lunch", dinner: "Dinner", snack: "Snack" };
 
 function Submit({ children, className = "btn-primary w-full" }: { children: React.ReactNode; className?: string }) {
@@ -20,6 +21,7 @@ export function AddFood({ day, initialSlot, meals, foods }: { day: string; initi
   const [slot, setSlot] = useState<Slot>(initialSlot);
   const [tab, setTab] = useState<Tab>(meals.length ? "meals" : "foods");
   const [prefill, setPrefill] = useState<(Estimate & { key: number }) | null>(null);
+  const [onlineQ, setOnlineQ] = useState("");
 
   return (
     <div className="mt-2 space-y-4">
@@ -32,8 +34,8 @@ export function AddFood({ day, initialSlot, meals, foods }: { day: string; initi
         ))}
       </div>
 
-      <div className="grid grid-cols-4 rounded-2xl bg-surface p-1 text-sm">
-        {([["foods", "Foods"], ["meals", "My meals"], ["quick", "Quick add"], ["claude", "Ask Claude"]] as const).map(([t, label]) => (
+      <div className="grid grid-cols-5 rounded-2xl bg-surface p-1 text-[13px]">
+        {([["foods", "Foods"], ["online", "Search"], ["meals", "My meals"], ["quick", "Quick"], ["claude", "Claude"]] as const).map(([t, label]) => (
           <button key={t} type="button" onClick={() => setTab(t)}
             className={`rounded-xl py-2 ${tab === t ? "bg-surface-2 font-semibold text-ink" : "text-muted"}`}>
             {label}
@@ -41,7 +43,8 @@ export function AddFood({ day, initialSlot, meals, foods }: { day: string; initi
         ))}
       </div>
 
-      {tab === "foods" && <FoodList day={day} slot={slot} foods={foods} />}
+      {tab === "foods" && <FoodList day={day} slot={slot} foods={foods} onSearchOnline={(q) => { setOnlineQ(q); setTab("online"); }} />}
+      {tab === "online" && <OnlineSearch key={onlineQ} day={day} slot={slot} slotLabel={SLOT_LABEL[slot]} initial={onlineQ} />}
       {tab === "meals" && <MyMeals day={day} slot={slot} meals={meals} onEmpty={() => setTab("foods")} />}
       {tab === "quick" && (
         <>
@@ -197,7 +200,7 @@ function AskClaude({ onEstimate }: { onEstimate: (e: Estimate) => void }) {
 
 const QTYS = [0.5, 1, 1.5, 2, 3];
 
-function FoodList({ day, slot, foods }: { day: string; slot: Slot; foods: Food[] }) {
+function FoodList({ day, slot, foods, onSearchOnline }: { day: string; slot: Slot; foods: Food[]; onSearchOnline: (q: string) => void }) {
   const [q, setQ] = useState("");
   const [cat, setCat] = useState<string | null>(null);
   const [openId, setOpenId] = useState<number | null>(null);
@@ -262,8 +265,13 @@ function FoodList({ day, slot, foods }: { day: string; slot: Slot; foods: Food[]
             </li>
           );
         })}
-        {!shown.length && <li className="px-4 py-3 text-sm text-muted">Not in the list. Use Quick add or Ask Claude.</li>}
+        {!shown.length && <li className="px-4 py-3 text-sm text-muted">Not in the built-in list.</li>}
       </ul>
+      {q.trim().length >= 2 && (
+        <button type="button" onClick={() => onSearchOnline(q.trim())} className="w-full rounded-xl border border-line bg-surface py-2.5 text-sm font-semibold text-lime">
+          Search packaged foods for “{q.trim()}” →
+        </button>
+      )}
       <p className="px-1 text-xs text-muted">Typical values per serving. Brands and restaurant portions vary.</p>
     </div>
   );

@@ -2,7 +2,9 @@ import Link from "next/link";
 import { getEntries, getLogStreak, totalsOf, type Entry } from "@/lib/data";
 import { isISODay, prettyDay, shiftDay, todayISO, SLOTS } from "@/lib/day";
 import { requireUser } from "@/lib/auth";
-import { deleteEntry } from "./actions";
+import { copySlot, deleteEntry } from "./actions";
+import { getProgress } from "@/lib/progress";
+import { WeightForm } from "@/components/WeightForm";
 import { MacroBar, Ring } from "@/components/Ring";
 import { BottomBar } from "@/components/BottomBar";
 import { ProfileChip } from "@/components/ProfileChip";
@@ -33,7 +35,10 @@ export default async function Home({ searchParams }: PageProps<"/">) {
   const sp = await searchParams;
   const today = todayISO();
   const day = isISODay(sp.day) ? sp.day : today;
-  const [entries, streak] = await Promise.all([getEntries(me.id, day), getLogStreak(me.id, today)]);
+  const prevDay = shiftDay(day, -1);
+  const [entries, streak, progress, prevEntries] = await Promise.all([
+    getEntries(me.id, day), getLogStreak(me.id, today), getProgress(me, today, 30), getEntries(me.id, prevDay),
+  ]);
   const t = totalsOf(entries);
   const goal = goals.calorie_goal;
   const left = goal ? goal - t.calories : null;
@@ -101,11 +106,31 @@ export default async function Home({ searchParams }: PageProps<"/">) {
         </div>
       </section>
 
+      {day === today && progress.checkinDue && (
+        <Link href="/progress#checkin" className="mt-4 flex items-center justify-between rounded-2xl border border-lime/50 bg-lime/5 px-4 py-3 text-sm">
+          <span><b>Weekly check-in is ready.</b> <span className="text-muted">See your updated targets.</span></span>
+          <span className="text-lime">→</span>
+        </Link>
+      )}
+
+      {day === today && (
+        <section className="mt-4 rounded-2xl border border-line bg-surface p-4">
+          <div className="mb-2 flex items-baseline justify-between text-sm">
+            <h2 className="font-semibold">{progress.todayWeight ? "Weighed in today" : "Weigh in"}</h2>
+            <Link href="/progress" className="text-muted tabular-nums">
+              {progress.trendNow ? `trend ${progress.trendNow.toFixed(1)} lb` : "Progress"} ›
+            </Link>
+          </div>
+          <WeightForm day={today} current={progress.todayWeight} />
+        </section>
+      )}
+
       <MacroSplit totals={t} goals={goals} entries={entries} />
 
       {SLOTS.map((slot) => {
         const list = bySlot[slot];
         const cals = list.reduce((s, e) => s + e.calories, 0);
+        const before = prevEntries.filter((e) => e.slot === slot);
         return (
           <section key={slot} className="mt-4">
             <div className="flex items-center justify-between px-1">
@@ -114,6 +139,16 @@ export default async function Home({ searchParams }: PageProps<"/">) {
               </h2>
               <Link href={`/add?${dayQ}slot=${slot}`} className="text-sm text-lime">+ Add</Link>
             </div>
+            {list.length === 0 && before.length > 0 && (
+              <form action={copySlot} className="mt-1 px-1">
+                <input type="hidden" name="from" value={prevDay} />
+                <input type="hidden" name="day" value={day} />
+                <input type="hidden" name="slot" value={slot} />
+                <button className="max-w-full truncate text-left text-sm text-muted underline-offset-2 hover:underline">
+                  ⧉ Same as {prettyDay(prevDay).toLowerCase()}: {before.map((e) => e.name).join(", ")} ({before.reduce((s, e) => s + e.calories, 0)} cal)
+                </button>
+              </form>
+            )}
             {list.length > 0 && (
               <ul className="mt-2 divide-y divide-line overflow-hidden rounded-2xl border border-line bg-surface">
                 {list.map((e) => (

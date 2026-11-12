@@ -14,6 +14,13 @@ Personal food + gym log, built as a phone-first web app (add it to the iPhone ho
   - **Quick add**: name + calories (+ optional macros), optionally saved to My meals.
   - **Ask Claude** (no API key needed): describe the meal → *Open in Claude* → paste the reply back → the estimate fills Quick add.
 - **Goals**: calories and macros, all optional.
+- **Progress tab (adaptive coaching)**:
+  - **Weigh-ins**: log scale weight from Today or Progress (back-fill any date). A smoothed **trend weight** filters out daily water/food swings.
+  - **Expenditure**: calories burned per day, worked out from what you ate versus how your weight actually moved over the last 4 weeks (`src/lib/coach.ts`). Starts from a formula estimate and shifts to your own data as weigh-ins and logged days accumulate; unlogged days are skipped, not counted as zero.
+  - **Weekly check-in**: pick a program in Goals (lose / maintain / gain, a pace in lb/week, optional target weight). Every 7 days the app proposes new calorie and macro targets from your current expenditure; accept them or keep the old ones. Shows a projected date for the target weight.
+  - **Charts**: scale vs trend weight, expenditure, calories eaten vs target (1M / 3M / All; drag to read any day).
+- **Packaged food search**: the Search tab in Log food looks up products on Open Food Facts by name or barcode number, or from a **photo of the barcode** (decoded in the browser). Log by servings or grams. Only the search text/barcode is sent out.
+- **Same as yesterday**: an empty meal slot offers a one-tap copy of the previous day's entries for that slot.
 - **Gym**: pick an exercise, log sets (weight × reps, blank weight = bodyweight). Inputs prefill from last time, PRs are flagged, a rest timer starts after each set, and each exercise has a progress page (est. 1RM trend + history). Week strip and weekly streak.
 - Single-user passcode login.
 
@@ -31,8 +38,8 @@ optional `APP_TIME_ZONE` (default `America/Los_Angeles`). Tables are created aut
 
 ## Roadmap
 1. ~~Food log + totals + goals~~
-2. Food database search (Open Food Facts / USDA)
+2. ~~Food database search (Open Food Facts) + barcode~~
 3. ~~Ask Claude copy/paste~~
 4. ~~Gym: sets × reps × weight, PRs, last-time prefill, rest timer, per-exercise progress~~
-5. Streaks, charts, weekly recap
+5. ~~Weigh-ins, trend weight, adaptive expenditure, weekly check-in, charts~~
 6. Apple Watch data via an iOS Shortcut → `/api/health`

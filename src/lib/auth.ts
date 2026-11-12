@@ -12,9 +12,10 @@ export type Profile = {
   calorie_goal: number | null; protein_goal: number | null; carbs_goal: number | null; fat_goal: number | null;
   sex: string | null; age: number | null; height_cm: number | null; weight_lb: number | null;
   activity: string | null; aim: string | null;
+  goal_rate: number | null; goal_weight_lb: number | null; last_checkin: string | null;
 };
 
-const PROFILE_COLS = "id, name, calorie_goal, protein_goal, carbs_goal, fat_goal, sex, age, height_cm, weight_lb, activity, aim";
+const PROFILE_COLS = "id, name, calorie_goal, protein_goal, carbs_goal, fat_goal, sex, age, height_cm, weight_lb, activity, aim, goal_rate, goal_weight_lb, last_checkin";
 
 export async function listProfiles(): Promise<Profile[]> {
   return query<Profile>(`select ${PROFILE_COLS} from profiles order by id`);
