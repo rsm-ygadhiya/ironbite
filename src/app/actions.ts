@@ -4,13 +4,13 @@ import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { query } from "@/lib/db";
-import { PROFILE_COOKIE, requireSession, requireUser } from "@/lib/auth";
-import { SESSION_COOKIE, sessionToken } from "@/lib/session";
+import { hashPassword, requireUser, sameSecret, stampOf, verifyPassword } from "@/lib/auth";
+import { SESSION_COOKIE, makeSession } from "@/lib/session";
 import { isISODay, isSlot, shiftDay, todayISO } from "@/lib/day";
 import { getProgress } from "@/lib/progress";
 import { lookupBarcode, searchOnline, type OnlineFood } from "@/lib/off";
 
-export type FormState = { error?: string } | undefined;
+export type FormState = { error?: string; ok?: string } | undefined;
 
 function num(v: FormDataEntryValue | null, { required = false, max = 100000 } = {}): number | null {
   const s = typeof v === "string" ? v.trim() : "";
@@ -40,56 +40,99 @@ async function cookieOptions() {
   };
 }
 
-// ---------- auth & profiles ----------
+// ---------- sign-in & account ----------
+
+const slow = () => new Promise((r) => setTimeout(r, 700));
+
+async function findByName(name: string) {
+  const [p] = await query<{ id: number; password_hash: string | null }>(
+    "select id, password_hash from profiles where lower(name) = lower($1) order by id limit 1", [name],
+  );
+  return p ?? null;
+}
+
+async function startSession(profileId: number, passwordHash: string): Promise<boolean> {
+  const value = await makeSession(profileId, stampOf(passwordHash));
+  if (!value) return false;
+  (await cookies()).set(SESSION_COOKIE, value, await cookieOptions());
+  return true;
+}
 
 export async function login(_: FormState, formData: FormData): Promise<FormState> {
-  const expected = await sessionToken();
-  if (!expected) return { error: "APP_PASSCODE isn't set on the server yet." };
-  const given = text(formData.get("passcode"), 200);
-  if (given !== process.env.APP_PASSCODE) {
-    await new Promise((r) => setTimeout(r, 600));
-    return { error: "Wrong passcode." };
+  const name = text(formData.get("name"), 24);
+  const password = text(formData.get("password"), 200);
+  const p = name ? await findByName(name) : null;
+  if (!p?.password_hash || !(await verifyPassword(password, p.password_hash))) {
+    await slow();
+    return { error: p && !p.password_hash ? "That name has no password yet. Use “Create an account” below." : "Wrong name or password." };
   }
-  (await cookies()).set(SESSION_COOKIE, expected, await cookieOptions());
+  if (!(await startSession(p.id, p.password_hash))) return { error: "APP_PASSCODE isn't set on the server yet." };
+  redirect("/");
+}
+
+/**
+ * Create your own username and password. The invite code (APP_PASSCODE) keeps strangers out, since the
+ * site is on the public internet. A name that already exists but has never had a password is claimed
+ * (keeping its data); otherwise a new profile is made.
+ */
+export async function signup(_: FormState, formData: FormData): Promise<FormState> {
+  const code = process.env.APP_PASSCODE;
+  if (!code) return { error: "APP_PASSCODE isn't set on the server yet." };
+  const name = text(formData.get("name"), 24);
+  const password = text(formData.get("password"), 200);
+  if (!sameSecret(text(formData.get("code"), 200), code)) {
+    await slow();
+    return { error: "Wrong invite code." };
+  }
+  if (name.length < 2) return { error: "Pick a username of at least 2 characters." };
+  if (password.length < 8) return { error: "Pick a password of at least 8 characters." };
+  if (sameSecret(password, code)) return { error: "Pick a password that's different from the invite code." };
+  const existing = await findByName(name);
+  if (existing?.password_hash) return { error: "That username is taken. Sign in instead, or pick another." };
+  const hash = await hashPassword(password);
+  let id = existing?.id;
+  if (id) {
+    await query("update profiles set password_hash = $1 where id = $2 and password_hash is null", [hash, id]);
+  } else {
+    const [{ n }] = await query<{ n: number }>("select count(*)::int as n from profiles");
+    if (n >= 8) return { error: "This app is full (8 people)." };
+    [{ id }] = await query<{ id: number }>("insert into profiles (name, password_hash) values ($1, $2) returning id", [name, hash]);
+  }
+  await startSession(id, hash);
   redirect("/");
 }
 
 export async function logout() {
   const jar = await cookies();
   jar.delete(SESSION_COOKIE);
-  jar.delete(PROFILE_COOKIE);
+  jar.delete("ib_profile");
   redirect("/login");
 }
 
-export async function chooseProfile(formData: FormData) {
-  await requireSession();
-  const id = Number(formData.get("id"));
-  const [p] = Number.isInteger(id) ? await query<{ id: number }>("select id from profiles where id = $1", [id]) : [];
-  if (!p) return;
-  (await cookies()).set(PROFILE_COOKIE, String(p.id), await cookieOptions());
-  revalidatePath("/", "layout");
-  redirect("/");
+export async function changePassword(_: FormState, formData: FormData): Promise<FormState> {
+  const me = await requireUser();
+  const [row] = await query<{ password_hash: string | null }>("select password_hash from profiles where id = $1", [me.id]);
+  const next = text(formData.get("next"), 200);
+  if (!(await verifyPassword(text(formData.get("current"), 200), row?.password_hash ?? null))) {
+    await slow();
+    return { error: "Current password is wrong." };
+  }
+  if (next.length < 8) return { error: "Pick a password of at least 8 characters." };
+  const hash = await hashPassword(next);
+  await query("update profiles set password_hash = $1 where id = $2", [hash, me.id]);
+  await startSession(me.id, hash); // other devices are signed out; this one stays in
+  return { ok: "Password changed. Other devices have been signed out." };
 }
 
 export async function renameProfile(_: FormState, formData: FormData): Promise<FormState> {
-  await requireSession();
-  const id = Number(formData.get("id"));
+  const me = await requireUser();
   const name = text(formData.get("name"), 24);
-  if (!name || !Number.isInteger(id)) return { error: "A name can't be blank." };
-  await query("update profiles set name = $1 where id = $2", [name, id]);
+  if (!name) return { error: "A name can't be blank." };
+  const other = await findByName(name);
+  if (other && other.id !== me.id) return { error: "Someone else already uses that name." };
+  await query("update profiles set name = $1 where id = $2", [name, me.id]);
   revalidatePath("/", "layout");
-  return undefined;
-}
-
-export async function addProfile(_: FormState, formData: FormData): Promise<FormState> {
-  await requireSession();
-  const name = text(formData.get("name"), 24);
-  if (!name) return { error: "Type a name first." };
-  const [{ n }] = await query<{ n: number }>("select count(*)::int as n from profiles");
-  if (n >= 6) return { error: "Six profiles is the limit." };
-  await query("insert into profiles (name) values ($1)", [name]);
-  revalidatePath("/profiles");
-  return undefined;
+  return { ok: "Saved. Sign in with this name from now on." };
 }
 
 // ---------- food ----------

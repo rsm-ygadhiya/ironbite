@@ -93,8 +93,6 @@ create table if not exists profiles (
 insert into profiles (id, name, calorie_goal, protein_goal, carbs_goal, fat_goal)
   select 1, 'Yug', calorie_goal, protein_goal, carbs_goal, fat_goal from settings
    where id = 1 and not exists (select 1 from profiles);
-insert into profiles (id, name)
-  select 2, 'Brother' where (select count(*) from profiles) = 1 and not exists (select 1 from profiles where id = 2);
 select setval(pg_get_serial_sequence('profiles', 'id'), (select max(id) from profiles));
 alter table food_entries add column if not exists profile_id int not null default 1;
 alter table saved_meals add column if not exists profile_id int not null default 1;
@@ -125,6 +123,8 @@ create table if not exists weigh_ins (
 alter table profiles add column if not exists goal_rate real;
 alter table profiles add column if not exists goal_weight_lb real;
 alter table profiles add column if not exists last_checkin text;
+-- Each person signs in with their own name and password.
+alter table profiles add column if not exists password_hash text;
 create table if not exists checkins (
   id serial primary key,
   profile_id int not null,

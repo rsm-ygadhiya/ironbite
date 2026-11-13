@@ -3,7 +3,7 @@
 Personal food + gym log, built as a phone-first web app (add it to the iPhone home screen).
 
 ## What works now
-- **Profiles**: one shared passcode, then a "Who's logging?" picker. Each profile has its own food log, saved meals, gym sets and goals; each phone remembers its pick.
+- **Accounts**: each person signs in with their own username and password and sees only their own food log, saved meals, gym sets and goals. New people create an account on the sign-in page using the invite code (`APP_PASSCODE`). The form is marked up for password managers, so a phone can save the login and fill it with Face ID / Touch ID. Changing a password signs out other devices.
 - **Foods**: ~120 built-in foods with calories, protein, carbs and fat per serving (`src/lib/foods-seed.ts`), scaled by servings.
 - **Scan a nutrition label**: in Quick add, take a photo of a Nutrition Facts panel; Tesseract (WebAssembly) reads it in the browser, `src/app/add/label.ts` pulls out calories/protein/carbs/fat, you pick servings and confirm. No API key; the photo stays on the device (the recognition engine itself downloads from a CDN on first use).
 - **Macro breakdown**: grams, calories and share of protein/carbs/fat for the day, against goals.
@@ -22,18 +22,17 @@ Personal food + gym log, built as a phone-first web app (add it to the iPhone ho
 - **Packaged food search**: the Search tab in Log food looks up products on Open Food Facts by name or barcode number, or from a **photo of the barcode** (decoded in the browser). Log by servings or grams. Only the search text/barcode is sent out.
 - **Same as yesterday**: an empty meal slot offers a one-tap copy of the previous day's entries for that slot.
 - **Gym**: pick an exercise, log sets (weight × reps, blank weight = bodyweight). Inputs prefill from last time, PRs are flagged, a rest timer starts after each set, and each exercise has a progress page (est. 1RM trend + history). Week strip and weekly streak.
-- Single-user passcode login.
 
 ## Run locally
 ```bash
 npm install
-echo "APP_PASSCODE=pick-something" > .env.local
+echo "APP_PASSCODE=pick-an-invite-code" > .env.local
 npm run dev
 ```
 Without `DATABASE_URL`, data lives in an embedded Postgres under `./.data.nosync` (git-ignored; the `.nosync` suffix keeps iCloud Drive from syncing and corrupting it).
 
 ## Deploy (Vercel)
-Env vars: `APP_PASSCODE`, `SESSION_SECRET` (any long random string), `DATABASE_URL` (Neon or Supabase Postgres),
+Env vars: `APP_PASSCODE` (the invite code for creating accounts), optional `SESSION_SECRET` (any long random string; signs session cookies, defaults to the invite code), `DATABASE_URL` (Neon or Supabase Postgres),
 optional `APP_TIME_ZONE` (default `America/Los_Angeles`). Tables are created automatically on first request.
 
 ## Roadmap
