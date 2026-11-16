@@ -1,14 +1,15 @@
 import type { MetadataRoute } from "next";
+import { BRAND } from "@/lib/brand";
 
 export default function manifest(): MetadataRoute.Manifest {
   return {
-    name: "Ironbite",
-    short_name: "Ironbite",
-    description: "Food and gym log that keeps you honest.",
+    name: BRAND.name,
+    short_name: BRAND.name,
+    description: BRAND.description,
     start_url: "/",
     display: "standalone",
-    background_color: "#0b0d0c",
-    theme_color: "#0b0d0c",
+    background_color: BRAND.bg,
+    theme_color: BRAND.bg,
     icons: [
       { src: "/icon", sizes: "512x512", type: "image/png" },
       { src: "/apple-icon", sizes: "180x180", type: "image/png" },

@@ -3,9 +3,6 @@ import { SESSION_COOKIE, readSession } from "@/lib/session";
 
 export async function proxy(request: NextRequest) {
   if (await readSession(request.cookies.get(SESSION_COOKIE)?.value)) return NextResponse.next();
-  if (request.nextUrl.pathname.startsWith("/api/")) {
-    return NextResponse.json({ error: "unauthorized" }, { status: 401 });
-  }
   return NextResponse.redirect(new URL("/login", request.url));
 }
 

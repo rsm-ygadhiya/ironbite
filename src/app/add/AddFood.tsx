@@ -1,16 +1,18 @@
 "use client";
 
-import { useActionState, useState } from "react";
+import { Fragment, useActionState, useState } from "react";
 import { useFormStatus } from "react-dom";
-import { addFood, deleteSavedMeal, logFood, logSavedMeal, type FormState } from "../actions";
 import type { Food, SavedMeal } from "@/lib/data";
-import { SLOTS, type Slot } from "@/lib/day";
+import type { FormState } from "@/lib/form";
+import { scale } from "@/lib/nutrition";
+import { LIMITS, MACROS, SLOTS, SLOT_LABEL, type Slot } from "@/lib/vocab";
+import { ServingsPicker } from "@/components/ServingsPicker";
+import { addFood, deleteSavedMeal, logFood, logSavedMeal } from "./actions";
 import { buildPrompt, parseReply, type Estimate } from "./claude";
 import { ScanLabel } from "./ScanLabel";
 import { OnlineSearch } from "./OnlineSearch";
 
 type Tab = "foods" | "online" | "meals" | "quick" | "claude";
-const SLOT_LABEL: Record<Slot, string> = { breakfast: "Breakfast", lunch: "Lunch", dinner: "Dinner", snack: "Snack" };
 
 function Submit({ children, className = "btn-primary w-full" }: { children: React.ReactNode; className?: string }) {
   const { pending } = useFormStatus();
@@ -29,7 +31,7 @@ export function AddFood({ day, initialSlot, meals, foods }: { day: string; initi
         {SLOTS.map((s) => (
           <button key={s} type="button" onClick={() => setSlot(s)}
             className={`rounded-full border px-4 py-2 text-sm whitespace-nowrap ${s === slot ? "border-lime bg-lime text-bg font-semibold" : "border-line bg-surface text-muted"}`}>
-            {SLOT_LABEL[s]}
+            {SLOT_LABEL[s].label}
           </button>
         ))}
       </div>
@@ -44,7 +46,7 @@ export function AddFood({ day, initialSlot, meals, foods }: { day: string; initi
       </div>
 
       {tab === "foods" && <FoodList day={day} slot={slot} foods={foods} onSearchOnline={(q) => { setOnlineQ(q); setTab("online"); }} />}
-      {tab === "online" && <OnlineSearch key={onlineQ} day={day} slot={slot} slotLabel={SLOT_LABEL[slot]} initial={onlineQ} />}
+      {tab === "online" && <OnlineSearch key={onlineQ} day={day} slot={slot} initial={onlineQ} />}
       {tab === "meals" && <MyMeals day={day} slot={slot} meals={meals} onEmpty={() => setTab("foods")} />}
       {tab === "quick" && (
         <>
@@ -129,10 +131,10 @@ function QuickAdd({ day, slot, prefill }: { day: string; slot: Slot; prefill: Es
         <input name="calories" type="number" inputMode="numeric" className="field font-display text-2xl" placeholder="0" defaultValue={r(prefill?.calories)} required />
       </label>
       <div className="grid grid-cols-3 gap-2">
-        {([["protein", "Protein", "text-protein"], ["carbs", "Carbs", "text-carbs"], ["fat", "Fat", "text-fat"]] as const).map(([n, label, color]) => (
-          <label key={n} className="block">
-            <span className={`mb-1 block text-xs ${color}`}>{label} (g)</span>
-            <input name={n} type="number" inputMode="decimal" step="any" className="field" placeholder="–" defaultValue={r(prefill?.[n])} />
+        {MACROS.map((m) => (
+          <label key={m.key} className="block">
+            <span className={`mb-1 block text-xs ${m.text}`}>{m.label} (g)</span>
+            <input name={m.key} type="number" inputMode="decimal" step="any" className="field" placeholder="–" defaultValue={r(prefill?.[m.key])} />
           </label>
         ))}
       </div>
@@ -141,7 +143,7 @@ function QuickAdd({ day, slot, prefill }: { day: string; slot: Slot; prefill: Es
         Save to My Meals for one-tap logging next time
       </label>
       {state?.error && <p className="text-sm text-danger">{state.error}</p>}
-      <Submit>Add to {SLOT_LABEL[slot].toLowerCase()}</Submit>
+      <Submit>Add to {SLOT_LABEL[slot].label.toLowerCase()}</Submit>
     </form>
   );
 }
@@ -198,8 +200,6 @@ function AskClaude({ onEstimate }: { onEstimate: (e: Estimate) => void }) {
   );
 }
 
-const QTYS = [0.5, 1, 1.5, 2, 3];
-
 function FoodList({ day, slot, foods, onSearchOnline }: { day: string; slot: Slot; foods: Food[]; onSearchOnline: (q: string) => void }) {
   const [q, setQ] = useState("");
   const [cat, setCat] = useState<string | null>(null);
@@ -208,7 +208,6 @@ function FoodList({ day, slot, foods, onSearchOnline }: { day: string; slot: Slo
   const cats = [...new Set(foods.map((f) => f.category))];
   const words = q.toLowerCase().split(/\s+/).filter(Boolean);
   const shown = foods.filter((f) => (!cat || f.category === cat) && words.every((w) => f.name.toLowerCase().includes(w)));
-  const r = (n: number) => Math.round(n * qty * 10) / 10;
 
   return (
     <div className="space-y-3">
@@ -224,13 +223,14 @@ function FoodList({ day, slot, foods, onSearchOnline }: { day: string; slot: Slo
       <ul className="divide-y divide-line overflow-hidden rounded-2xl border border-line bg-surface">
         {shown.map((f) => {
           const open = f.id === openId;
+          const portion = scale(f, qty);
           return (
             <li key={f.id}>
               <button type="button" onClick={() => { setOpenId(open ? null : f.id); setQty(1); }} className="flex w-full items-center gap-3 px-4 py-3 text-left" aria-expanded={open}>
                 <div className="min-w-0 flex-1">
                   <div className="truncate">{f.name}</div>
                   <div className="text-xs text-muted tabular-nums">
-                    {f.serving} · <span className="text-protein">P {f.protein}</span> · <span className="text-carbs">C {f.carbs}</span> · <span className="text-fat">F {f.fat}</span>
+                    {f.serving}{MACROS.map((m) => <Fragment key={m.key}> · <span className={m.text}>{m.short} {f[m.key]}</span></Fragment>)}
                   </div>
                 </div>
                 <div className="tabular-nums font-semibold">{Math.round(f.calories)}</div>
@@ -241,25 +241,14 @@ function FoodList({ day, slot, foods, onSearchOnline }: { day: string; slot: Slo
                   <input type="hidden" name="day" value={day} />
                   <input type="hidden" name="slot" value={slot} />
                   <input type="hidden" name="qty" value={qty} />
-                  <div className="flex items-center gap-2">
-                    <span className="text-xs text-muted">Servings</span>
-                    {QTYS.map((n) => (
-                      <button key={n} type="button" onClick={() => setQty(n)}
-                        className={`rounded-lg px-2.5 py-1.5 text-sm tabular-nums ${qty === n ? "bg-lime font-bold text-bg" : "bg-surface text-muted"}`}>
-                        {n}
-                      </button>
-                    ))}
-                    <input type="number" inputMode="decimal" step="any" min="0.1" max="20" value={qty} aria-label="Custom servings"
-                      onChange={(e) => setQty(Math.min(20, Math.max(0, Number(e.target.value) || 0)))}
-                      className="w-14 rounded-lg border border-line bg-surface px-2 py-1.5 text-center text-sm tabular-nums" />
-                  </div>
+                  <ServingsPicker qty={qty} onChange={setQty} shade="surface" label="Servings" />
                   <div className="grid grid-cols-4 gap-2 text-center text-sm tabular-nums">
-                    <div><b className="block text-lg">{Math.round(f.calories * qty)}</b><span className="text-xs text-muted">cal</span></div>
-                    <div><b className="block text-lg text-protein">{r(f.protein)}g</b><span className="text-xs text-muted">protein</span></div>
-                    <div><b className="block text-lg text-carbs">{r(f.carbs)}g</b><span className="text-xs text-muted">carbs</span></div>
-                    <div><b className="block text-lg text-fat">{r(f.fat)}g</b><span className="text-xs text-muted">fat</span></div>
+                    <div><b className="block text-lg">{portion.calories}</b><span className="text-xs text-muted">cal</span></div>
+                    {MACROS.map((m) => (
+                      <div key={m.key}><b className={`block text-lg ${m.text}`}>{portion[m.key]}g</b><span className="text-xs text-muted">{m.key}</span></div>
+                    ))}
                   </div>
-                  <Submit>Add to {SLOT_LABEL[slot].toLowerCase()}</Submit>
+                  <Submit>Add to {SLOT_LABEL[slot].label.toLowerCase()}</Submit>
                 </form>
               )}
             </li>
@@ -267,7 +256,7 @@ function FoodList({ day, slot, foods, onSearchOnline }: { day: string; slot: Slo
         })}
         {!shown.length && <li className="px-4 py-3 text-sm text-muted">Not in the built-in list.</li>}
       </ul>
-      {q.trim().length >= 2 && (
+      {q.trim().length >= LIMITS.searchMin && (
         <button type="button" onClick={() => onSearchOnline(q.trim())} className="w-full rounded-xl border border-line bg-surface py-2.5 text-sm font-semibold text-lime">
           Search packaged foods for “{q.trim()}” →
         </button>

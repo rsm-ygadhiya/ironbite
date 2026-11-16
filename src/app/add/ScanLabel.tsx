@@ -1,10 +1,11 @@
 "use client";
 
 import { useRef, useState } from "react";
-import { hasAnything, parseLabel, type LabelFacts } from "./label";
+import { round1 } from "@/lib/nutrition";
+import { MACROS } from "@/lib/vocab";
+import { ServingsPicker } from "@/components/ServingsPicker";
+import { parseLabel, type LabelFacts } from "./label";
 import type { Estimate } from "./claude";
-
-const QTYS = [0.5, 1, 1.5, 2, 3];
 
 /**
  * Prepare the photo for recognition: bring the long side to about 2000px (shrinking big phone photos
@@ -30,7 +31,6 @@ async function toCanvas(file: File): Promise<HTMLCanvasElement> {
     px[i] = g;
     hist[g]++;
   }
-  // Stretch between the 2nd and 98th percentile of brightness.
   const total = px.length / 4;
   let lo = 0, hi = 255, acc = 0;
   for (let v = 0; v < 256; v++) { acc += hist[v]; if (acc >= total * 0.02) { lo = v; break; } }
@@ -71,7 +71,7 @@ export function ScanLabel({ onEstimate }: { onEstimate: (e: Estimate) => void })
       const { data } = await worker.recognize(canvas);
       await worker.terminate();
       const parsed = parseLabel(data.text);
-      if (!hasAnything(parsed)) {
+      if ([parsed.calories, parsed.protein, parsed.carbs, parsed.fat].every((v) => v === undefined)) {
         setStatus("failed");
         setError("Couldn't read numbers from that photo. Try again closer, straight on, in good light.");
         return;
@@ -84,9 +84,9 @@ export function ScanLabel({ onEstimate }: { onEstimate: (e: Estimate) => void })
     }
   }
 
-  const scaled = (v?: number) => (v === undefined ? undefined : Math.round(v * qty * 10) / 10);
+  const scaled = (v?: number) => (v === undefined ? undefined : round1(v * qty));
   const cell = (label: string, v: number | undefined, color = "") => (
-    <div>
+    <div key={label}>
       <b className={`block text-lg ${color}`}>{v === undefined ? "?" : scaled(v)}{v !== undefined && label !== "cal" ? "g" : ""}</b>
       <span className="text-xs text-muted">{label}</span>
     </div>
@@ -108,20 +108,10 @@ export function ScanLabel({ onEstimate }: { onEstimate: (e: Estimate) => void })
       {facts && status === "done" && (
         <div className="mt-3 space-y-3">
           <p className="text-xs text-muted">Per serving{facts.serving ? ` (${facts.serving})` : ""}. How many servings did you eat?</p>
-          <div className="flex items-center gap-2">
-            {QTYS.map((n) => (
-              <button key={n} type="button" onClick={() => setQty(n)}
-                className={`rounded-lg px-2.5 py-1.5 text-sm tabular-nums ${qty === n ? "bg-lime font-bold text-bg" : "bg-surface-2 text-muted"}`}>{n}</button>
-            ))}
-            <input type="number" inputMode="decimal" step="any" min="0.1" max="20" value={qty} aria-label="Custom servings"
-              onChange={(e) => setQty(Math.min(20, Math.max(0, Number(e.target.value) || 0)))}
-              className="w-14 rounded-lg border border-line bg-surface-2 px-2 py-1.5 text-center text-sm tabular-nums" />
-          </div>
+          <ServingsPicker qty={qty} onChange={setQty} shade="surface-2" />
           <div className="grid grid-cols-4 gap-2 text-center text-sm tabular-nums">
             {cell("cal", facts.calories)}
-            {cell("protein", facts.protein, "text-protein")}
-            {cell("carbs", facts.carbs, "text-carbs")}
-            {cell("fat", facts.fat, "text-fat")}
+            {MACROS.map((m) => cell(m.key, facts[m.key], m.text))}
           </div>
           {[facts.calories, facts.protein, facts.carbs, facts.fat].includes(undefined) && (
             <p className="text-xs text-fat">A “?” means that line wasn’t readable. You can type it in on the next step.</p>

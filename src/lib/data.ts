@@ -1,11 +1,12 @@
 import "server-only";
 import { query } from "./db";
-import type { Slot } from "./day";
+import { countBack, shiftDay } from "./day";
+import type { Slot, Source } from "./vocab";
 
 export type Entry = {
-  id: number; day: string; slot: Slot; name: string; calories: number;
+  id: number; slot: Slot; name: string; calories: number;
   protein: number | null; carbs: number | null; fat: number | null;
-  servings: number; source: string; meal_id: number | null;
+  servings: number; source: Source;
 };
 export type SavedMeal = {
   id: number; name: string; calories: number;
@@ -15,7 +16,7 @@ export type Totals = { calories: number; protein: number; carbs: number; fat: nu
 
 export async function getEntries(profileId: number, day: string): Promise<Entry[]> {
   return query<Entry>(
-    `select id, day, slot, name, calories, protein, carbs, fat, servings, source, meal_id
+    `select id, slot, name, calories, protein, carbs, fat, servings, source
        from food_entries where profile_id = $1 and day = $2 order by created_at, id`,
     [profileId, day],
   );
@@ -49,14 +50,7 @@ export async function getLogStreak(profileId: number, today: string): Promise<nu
     [profileId, today],
   );
   const days = new Set(rows.map((r) => r.day));
-  const d = new Date(today + "T12:00:00Z");
-  if (!days.has(today)) d.setUTCDate(d.getUTCDate() - 1);
-  let streak = 0;
-  while (days.has(d.toISOString().slice(0, 10))) {
-    streak++;
-    d.setUTCDate(d.getUTCDate() - 1);
-  }
-  return streak;
+  return countBack(days.has(today) ? today : shiftDay(today, -1), 1, (d) => days.has(d));
 }
 
 export type Food = { id: number; name: string; serving: string; category: string; calories: number; protein: number; carbs: number; fat: number };

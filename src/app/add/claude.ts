@@ -1,4 +1,5 @@
 /** The "Ask Claude" round trip without an API key: build a prompt, then parse the reply the user pastes back. */
+import type { Source } from "@/lib/vocab";
 
 export function buildPrompt(description: string): string {
   return [
@@ -11,7 +12,7 @@ export function buildPrompt(description: string): string {
   ].join("\n");
 }
 
-export type Estimate = { name?: string; calories?: number; protein?: number; carbs?: number; fat?: number; from?: "claude" | "label" };
+export type Estimate = { name?: string; calories?: number; protein?: number; carbs?: number; fat?: number; from?: Extract<Source, "claude" | "label"> };
 
 function toNum(v: unknown): number | undefined {
   const n = typeof v === "number" ? v : typeof v === "string" ? parseFloat(v.replace(/[^\d.]/g, "")) : NaN;

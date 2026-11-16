@@ -4,9 +4,7 @@
  * brands and restaurant portions vary.
  * [name, serving, category, calories, protein g, carbs g, fat g]
  */
-export type SeedFood = [string, string, string, number, number, number, number];
-
-export const FOOD_CATEGORIES = ["Protein", "Dairy", "Grains", "Fruit", "Veg", "Fats & nuts", "Snacks", "Drinks", "Takeout"] as const;
+type SeedFood = [string, string, string, number, number, number, number];
 
 export const SEED_FOODS: SeedFood[] = [
   // ---- Protein

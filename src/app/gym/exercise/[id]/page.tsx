@@ -1,8 +1,9 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { requireUser } from "@/lib/auth";
-import { prettyDay } from "@/lib/day";
-import { e1rm, getExercise, getExerciseHistory, type GymSet } from "@/lib/gym";
+import { dayHref, prettyDay } from "@/lib/day";
+import { e1rm, fmtSet, getExercise, getExerciseHistory, type GymSet } from "@/lib/gym";
+import { Stat } from "@/components/Stat";
 
 export default async function ExercisePage({ params }: PageProps<"/gym/exercise/[id]">) {
   const me = await requireUser();
@@ -17,7 +18,6 @@ export default async function ExercisePage({ params }: PageProps<"/gym/exercise/
   const score = (s: GymSet) => (bodyweight ? s.reps : e1rm(s.weight, s.reps));
   const best = history.reduce<GymSet | null>((b, s) => (!b || score(s) > score(b) ? s : b), null);
   const heaviest = history.reduce((m, s) => Math.max(m, s.weight), 0);
-  // Chart: best set score per session, oldest → newest.
   const points = [...sessions.entries()].reverse().slice(-20).map(([day, sets]) => ({ day, v: Math.max(...sets.map(score)) }));
 
   return (
@@ -32,9 +32,9 @@ export default async function ExercisePage({ params }: PageProps<"/gym/exercise/
       ) : (
         <>
           <section className="mt-2 grid grid-cols-3 gap-2 text-center">
-            <Card label={bodyweight ? "best reps" : "est. 1RM"} value={bodyweight ? best.reps : `${Math.round(score(best))}`} />
-            <Card label="best set" value={`${best.weight > 0 ? +best.weight.toFixed(1) : "BW"}×${best.reps}`} />
-            <Card label={bodyweight ? "sessions" : "heaviest"} value={bodyweight ? sessions.size : `${+heaviest.toFixed(1)}`} />
+            <Stat boxed label={bodyweight ? "best reps" : "est. 1RM"} value={bodyweight ? best.reps : `${Math.round(score(best))}`} />
+            <Stat boxed label="best set" value={fmtSet(best)} />
+            <Stat boxed label={bodyweight ? "sessions" : "heaviest"} value={bodyweight ? sessions.size : `${+heaviest.toFixed(1)}`} />
           </section>
 
           {points.length >= 2 && <Trend points={points} label={bodyweight ? "Best reps per session" : "Est. 1RM per session (lb)"} />}
@@ -43,11 +43,11 @@ export default async function ExercisePage({ params }: PageProps<"/gym/exercise/
           <ul className="mt-2 divide-y divide-line overflow-hidden rounded-2xl border border-line bg-surface">
             {[...sessions.entries()].map(([day, sets]) => (
               <li key={day} className="px-4 py-3">
-                <Link href={`/gym?day=${day}`} className="text-sm font-semibold">{prettyDay(day)}</Link>
+                <Link href={dayHref("/gym", day)} className="text-sm font-semibold">{prettyDay(day)}</Link>
                 <div className="mt-1 flex flex-wrap gap-1.5 text-sm tabular-nums">
                   {sets.map((s) => (
                     <span key={s.id} className={`rounded-lg px-2 py-0.5 ${s.is_pr ? "bg-fat/15 text-fat" : "bg-surface-2"}`}>
-                      {s.weight > 0 ? +s.weight.toFixed(1) : "BW"}×{s.reps}
+                      {fmtSet(s)}
                     </span>
                   ))}
                 </div>
@@ -57,15 +57,6 @@ export default async function ExercisePage({ params }: PageProps<"/gym/exercise/
         </>
       )}
     </main>
-  );
-}
-
-function Card({ label, value }: { label: string; value: React.ReactNode }) {
-  return (
-    <div className="rounded-2xl border border-line bg-surface px-2 py-3">
-      <div className="font-display text-xl tabular-nums">{value}</div>
-      <div className="text-xs text-muted">{label}</div>
-    </div>
   );
 }
 

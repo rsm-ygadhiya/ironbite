@@ -1,6 +1,6 @@
 import "server-only";
 import { query } from "./db";
-import { shiftDay } from "./day";
+import { countBack, shiftDay, weekStart } from "./day";
 
 export type Exercise = { id: number; name: string; muscle: string; last_day: string | null; uses: number };
 export type GymSet = { id: number; day: string; exercise_id: number; reps: number; weight: number; is_pr: boolean };
@@ -9,6 +9,10 @@ export type GymSet = { id: number; day: string; exercise_id: number; reps: numbe
 export function e1rm(weight: number, reps: number): number {
   return weight > 0 ? weight * (1 + reps / 30) : reps;
 }
+
+/** A set's load for display; weight 0 is a bodyweight set. */
+export const fmtWeight = (weight: number) => (weight > 0 ? `${+weight.toFixed(1)}` : "BW");
+export const fmtSet = (s: { weight: number; reps: number }) => `${fmtWeight(s.weight)}×${s.reps}`;
 
 export async function listExercises(profileId: number): Promise<Exercise[]> {
   return query<Exercise>(
@@ -52,30 +56,18 @@ export async function getExerciseHistory(profileId: number, id: number): Promise
   );
 }
 
-/** Mon-based week of `day`, with which days had at least one set. */
+/** The Monday-to-Sunday week of `day`, with which days had at least one set. */
 export async function getWeek(profileId: number, day: string): Promise<{ days: string[]; trained: Set<string> }> {
-  const dow = (new Date(day + "T12:00:00Z").getUTCDay() + 6) % 7;
-  const start = shiftDay(day, -dow);
+  const start = weekStart(day);
   const days = Array.from({ length: 7 }, (_, i) => shiftDay(start, i));
   const rows = await query<{ day: string }>("select distinct day from gym_sets where profile_id = $1 and day between $2 and $3", [profileId, days[0], days[6]]);
   return { days, trained: new Set(rows.map((r) => r.day)) };
 }
 
-/** Consecutive weeks (Mon-Sun) with at least `perWeek` training days, counting this week only once it qualifies. */
-export async function getWeekStreak(profileId: number, today: string, perWeek = 1): Promise<number> {
+/** Consecutive weeks (Mon-Sun) with a training day, counting this week only once it has one. */
+export async function getWeekStreak(profileId: number, today: string): Promise<number> {
   const rows = await query<{ day: string }>("select distinct day from gym_sets where profile_id = $1 and day <= $2 order by day desc limit 800", [profileId, today]);
-  const weekKey = (d: string) => {
-    const dow = (new Date(d + "T12:00:00Z").getUTCDay() + 6) % 7;
-    return shiftDay(d, -dow);
-  };
-  const counts = new Map<string, number>();
-  for (const r of rows) counts.set(weekKey(r.day), (counts.get(weekKey(r.day)) ?? 0) + 1);
-  let wk = weekKey(today);
-  if ((counts.get(wk) ?? 0) < perWeek) wk = shiftDay(wk, -7);
-  let streak = 0;
-  while ((counts.get(wk) ?? 0) >= perWeek) {
-    streak++;
-    wk = shiftDay(wk, -7);
-  }
-  return streak;
+  const weeks = new Set(rows.map((r) => weekStart(r.day)));
+  const thisWeek = weekStart(today);
+  return countBack(weeks.has(thisWeek) ? thisWeek : shiftDay(thisWeek, -7), 7, (w) => weeks.has(w));
 }

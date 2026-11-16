@@ -1,4 +1,4 @@
-/** Pull calories and macros out of the OCR text of a Nutrition Facts label. Pure and testable. */
+/** Pull calories and macros out of the OCR text of a Nutrition Facts label. */
 
 export type LabelFacts = { calories?: number; protein?: number; carbs?: number; fat?: number; serving?: string };
 
@@ -36,8 +36,4 @@ export function parseLabel(ocr: string): LabelFacts {
   const serving = text.match(/serving size[:\s]*([^\n]{2,40})/i)?.[1]?.trim();
   if (serving) facts.serving = serving;
   return facts;
-}
-
-export function hasAnything(f: LabelFacts): boolean {
-  return f.calories !== undefined || f.protein !== undefined || f.carbs !== undefined || f.fat !== undefined;
 }

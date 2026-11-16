@@ -1,7 +1,9 @@
 "use client";
 
 import { useActionState, useState } from "react";
-import { login, signup, type FormState } from "../actions";
+import type { FormState } from "@/lib/form";
+import { LIMITS } from "@/lib/vocab";
+import { login, signup } from "../profiles/actions";
 
 /**
  * The autocomplete hints are what let the phone's password manager save the login and fill it back
@@ -22,9 +24,9 @@ export default function LoginPage() {
 
         <form key={mode} action={mode === "in" ? inAction : newAction} className="space-y-3">
           <input name="name" type="text" autoComplete="username" autoCapitalize="none" autoCorrect="off" spellCheck={false}
-            className="field" placeholder="Username" maxLength={24} autoFocus required />
+            className="field" placeholder="Username" maxLength={LIMITS.nameMax} autoFocus required />
           <input name="password" type="password" autoComplete={mode === "in" ? "current-password" : "new-password"}
-            className="field" placeholder={mode === "in" ? "Password" : "New password (8+ characters)"} minLength={mode === "in" ? undefined : 8} required />
+            className="field" placeholder={mode === "in" ? "Password" : `New password (${LIMITS.passwordMin}+ characters)`} minLength={mode === "in" ? undefined : LIMITS.passwordMin} required />
           {mode === "new" && (
             <input name="code" type="password" autoComplete="off" className="field" placeholder="Invite code" required />
           )}

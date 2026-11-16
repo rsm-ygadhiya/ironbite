@@ -1,28 +1,28 @@
 import Link from "next/link";
 import { requireUser } from "@/lib/auth";
-import { isISODay, prettyDay, shiftDay, todayISO } from "@/lib/day";
-import { getLastSessions, getSetsForDay, getWeek, getWeekStreak, listExercises, type GymSet } from "@/lib/gym";
+import { dayHref, dayParam, dayQuery, prettyDay, shiftDay, todayISO } from "@/lib/day";
+import { fmtSet, fmtWeight, getLastSessions, getSetsForDay, getWeek, getWeekStreak, listExercises, type GymSet } from "@/lib/gym";
 import { BottomBar } from "@/components/BottomBar";
 import { ProfileChip } from "@/components/ProfileChip";
-import { deleteSet } from "../actions";
+import { Stat } from "@/components/Stat";
+import { deleteSet } from "./actions";
 import { SetForm } from "./SetForm";
 import { RestTimer } from "./RestTimer";
 
-const fmtW = (w: number) => (w > 0 ? `${+w.toFixed(1)} lb` : "BW");
+const fmtW = (w: number) => (w > 0 ? `${fmtWeight(w)} lb` : fmtWeight(w));
 const DOW = ["M", "T", "W", "T", "F", "S", "S"];
 
 export default async function GymPage({ searchParams }: PageProps<"/gym">) {
   const me = await requireUser();
   const sp = await searchParams;
   const today = todayISO();
-  const day = isISODay(sp.day) ? sp.day : today;
+  const day = dayParam(sp.day, today);
   const added = String(sp.add ?? "").split(",").map(Number).filter((n) => Number.isInteger(n) && n > 0);
   const restAt = Number(sp.rest);
   const prId = Number(sp.pr);
 
   const [sets, exercises, week, streak] = await Promise.all([getSetsForDay(me.id, day), listExercises(me.id), getWeek(me.id, day), getWeekStreak(me.id, today)]);
   const byId = new Map(exercises.map((e) => [e.id, e]));
-  // Exercises in order of first set, then any just added from the picker.
   const order = [...new Set([...sets.map((s) => s.exercise_id), ...added])].filter((id) => byId.has(id));
   const last = await getLastSessions(me.id, order, day);
   const setsByEx = new Map<number, GymSet[]>();
@@ -31,8 +31,7 @@ export default async function GymPage({ searchParams }: PageProps<"/gym">) {
   const volume = sets.reduce((v, s) => v + s.weight * s.reps, 0);
   const prs = sets.filter((s) => s.is_pr).length;
   const trainedThisWeek = week.days.filter((d) => week.trained.has(d)).length;
-  const dayQ = day === today ? "" : `day=${day}`;
-  const keepAdded = (exId: number) => [dayQ, `add=${[...new Set([...added, exId])].join(",")}`].filter(Boolean).join("&");
+  const keepAdded = (exId: number) => dayQuery(day, `add=${[...new Set([...added, exId])].join(",")}`, today);
 
   return (
     <main className="pt-safe px-4 pb-44">
@@ -45,17 +44,17 @@ export default async function GymPage({ searchParams }: PageProps<"/gym">) {
       </header>
 
       <nav className="mt-2 flex items-center justify-between">
-        <Link href={`/gym?day=${shiftDay(day, -1)}`} className="grid size-10 place-items-center rounded-full bg-surface text-xl" aria-label="Previous day">‹</Link>
+        <Link href={dayHref("/gym", shiftDay(day, -1), "", today)} className="grid size-10 place-items-center rounded-full bg-surface text-xl" aria-label="Previous day">‹</Link>
         <Link href="/gym" className="font-semibold">{prettyDay(day)}</Link>
         {day < today ? (
-          <Link href={`/gym?day=${shiftDay(day, 1)}`} className="grid size-10 place-items-center rounded-full bg-surface text-xl" aria-label="Next day">›</Link>
+          <Link href={dayHref("/gym", shiftDay(day, 1), "", today)} className="grid size-10 place-items-center rounded-full bg-surface text-xl" aria-label="Next day">›</Link>
         ) : <span className="size-10" />}
       </nav>
 
       <section className="mt-4 rounded-3xl border border-line bg-surface p-4">
         <div className="flex justify-between">
           {week.days.map((d, i) => (
-            <Link key={d} href={d === today ? "/gym" : `/gym?day=${d}`} className="flex flex-col items-center gap-1.5">
+            <Link key={d} href={dayHref("/gym", d, "", today)} className="flex flex-col items-center gap-1.5">
               <span className={`text-xs ${d === day ? "text-ink font-semibold" : "text-muted"}`}>{DOW[i]}</span>
               <span className={`grid size-9 place-items-center rounded-full text-sm ${week.trained.has(d) ? "bg-lime text-bg font-bold" : d > today ? "border border-dashed border-line text-muted" : "bg-surface-2 text-muted"} ${d === day ? "ring-2 ring-ink/60 ring-offset-2 ring-offset-surface" : ""}`}>
                 {Number(d.slice(8))}
@@ -99,7 +98,7 @@ export default async function GymPage({ searchParams }: PageProps<"/gym">) {
             </div>
             {prev.length > 0 && (
               <p className="px-4 text-xs text-muted">
-                Last time ({prettyDay(prev[0].day)}): {prev.map((s) => `${s.weight > 0 ? +s.weight.toFixed(1) : "BW"}×${s.reps}`).join(", ")}
+                Last time ({prettyDay(prev[0].day)}): {prev.map(fmtSet).join(", ")}
               </p>
             )}
             {done.length > 0 && (
@@ -132,17 +131,8 @@ export default async function GymPage({ searchParams }: PageProps<"/gym">) {
 
       <BottomBar
         active="gym"
-        cta={<Link href={`/gym/pick?${[dayQ, added.length ? `add=${added.join(",")}` : ""].filter(Boolean).join("&")}`} className="btn-primary block text-center text-lg">+ Add exercise</Link>}
+        cta={<Link href={dayHref("/gym/pick", day, added.length ? `add=${added.join(",")}` : "", today)} className="btn-primary block text-center text-lg">+ Add exercise</Link>}
       />
     </main>
-  );
-}
-
-function Stat({ value, label }: { value: React.ReactNode; label: string }) {
-  return (
-    <div>
-      <div className="font-display text-2xl tabular-nums">{value}</div>
-      <div className="text-xs text-muted">{label}</div>
-    </div>
   );
 }

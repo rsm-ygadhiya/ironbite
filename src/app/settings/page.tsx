@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { requireUser } from "@/lib/auth";
-import { logout } from "../actions";
+import { logout } from "../profiles/actions";
 import { GoalsForm } from "./GoalsForm";
 
 export default async function SettingsPage({ searchParams }: PageProps<"/settings">) {

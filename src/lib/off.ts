@@ -1,8 +1,8 @@
 import "server-only";
+import { round1, scale, type Macros } from "./nutrition";
 
 /** Packaged-food lookup against Open Food Facts (free, no key). Only the search text or barcode leaves the server. */
 
-export type Macros = { calories: number; protein: number; carbs: number; fat: number };
 export type OnlineFood = {
   code: string; name: string; brand: string;
   /** Label serving text, e.g. "2 tbsp (32 g)". */
@@ -22,7 +22,6 @@ const n = (v: unknown): number | null => {
   const x = typeof v === "string" ? Number(v) : v;
   return typeof x === "number" && Number.isFinite(x) && x >= 0 ? x : null;
 };
-const r1 = (v: number) => Math.round(v * 10) / 10;
 
 function macros(nu: Record<string, unknown>, suffix: "100g" | "serving"): Macros | null {
   let calories = n(nu[`energy-kcal_${suffix}`]);
@@ -31,9 +30,9 @@ function macros(nu: Record<string, unknown>, suffix: "100g" | "serving"): Macros
   if (calories == null) return null;
   return {
     calories: Math.round(calories),
-    protein: r1(n(nu[`proteins_${suffix}`]) ?? 0),
-    carbs: r1(n(nu[`carbohydrates_${suffix}`]) ?? 0),
-    fat: r1(n(nu[`fat_${suffix}`]) ?? 0),
+    protein: round1(n(nu[`proteins_${suffix}`]) ?? 0),
+    carbs: round1(n(nu[`carbohydrates_${suffix}`]) ?? 0),
+    fat: round1(n(nu[`fat_${suffix}`]) ?? 0),
   };
 }
 
@@ -43,10 +42,7 @@ function toFood(p: Raw): OnlineFood | null {
   if (!name || !per100 || !p.code) return null;
   const servingG = n(p.serving_quantity);
   let perServing = p.nutriments ? macros(p.nutriments, "serving") : null;
-  if (!perServing && servingG) {
-    const k = servingG / 100;
-    perServing = { calories: Math.round(per100.calories * k), protein: r1(per100.protein * k), carbs: r1(per100.carbs * k), fat: r1(per100.fat * k) };
-  }
+  if (!perServing && servingG) perServing = scale(per100, servingG / 100);
   return {
     code: p.code, name: name.slice(0, 90), brand: (p.brands ?? "").split(",")[0].trim().slice(0, 40),
     serving: p.serving_size?.trim().slice(0, 40) || null, servingG: servingG || null, per100, perServing,

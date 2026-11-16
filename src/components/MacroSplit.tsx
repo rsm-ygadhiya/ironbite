@@ -1,14 +1,8 @@
 import type { Entry, Totals } from "@/lib/data";
+import { MACROS } from "@/lib/vocab";
 
 type MacroGoals = { protein_goal: number | null; carbs_goal: number | null; fat_goal: number | null };
 
-const MACROS = [
-  { key: "protein", label: "Protein", color: "var(--protein)", kcal: 4, goal: "protein_goal" },
-  { key: "carbs", label: "Carbs", color: "var(--carbs)", kcal: 4, goal: "carbs_goal" },
-  { key: "fat", label: "Fat", color: "var(--fat)", kcal: 9, goal: "fat_goal" },
-] as const;
-
-/** Where the day's calories came from: grams, calories and share for protein, carbs and fat. */
 export function MacroSplit({ totals, goals, entries }: { totals: Totals; goals: MacroGoals; entries: Entry[] }) {
   const rows = MACROS.map((m) => ({ ...m, grams: totals[m.key], cals: totals[m.key] * m.kcal, target: goals[m.goal] }));
   const macroCals = rows.reduce((s, r) => s + r.cals, 0);

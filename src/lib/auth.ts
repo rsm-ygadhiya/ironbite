@@ -5,12 +5,13 @@ import { redirect } from "next/navigation";
 import { createHash, randomBytes, scrypt, timingSafeEqual } from "node:crypto";
 import { SESSION_COOKIE, readSession } from "./session";
 import { query } from "./db";
+import type { Activity, Aim, Sex } from "./vocab";
 
 export type Profile = {
   id: number; name: string;
   calorie_goal: number | null; protein_goal: number | null; carbs_goal: number | null; fat_goal: number | null;
-  sex: string | null; age: number | null; height_cm: number | null; weight_lb: number | null;
-  activity: string | null; aim: string | null;
+  sex: Sex | null; age: number | null; height_cm: number | null; weight_lb: number | null;
+  activity: Activity | null; aim: Aim | null;
   goal_rate: number | null; goal_weight_lb: number | null; last_checkin: string | null;
 };
 

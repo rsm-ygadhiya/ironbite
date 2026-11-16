@@ -1,15 +1,16 @@
 import Link from "next/link";
 import { requireUser } from "@/lib/auth";
-import { prettyDay, shiftDay, todayISO } from "@/lib/day";
-import { dayDiff, signedRate } from "@/lib/coach";
+import { dayDiff, prettyDay, shiftDay, todayISO } from "@/lib/day";
+import { KCAL_PER_DAY_PER_LB_WEEK, signedRate } from "@/lib/coach";
+import { LIMITS, MACROS } from "@/lib/vocab";
 import { expenditureHistory, getCheckins, getProgress } from "@/lib/progress";
 import { BottomBar } from "@/components/BottomBar";
 import { ProfileChip } from "@/components/ProfileChip";
 import { TimeChart } from "@/components/TimeChart";
-import { WeightForm } from "@/components/WeightForm";
-import { completeCheckin, deleteWeight } from "../actions";
+import { WeightForm } from "./WeightForm";
+import { completeCheckin, deleteWeight } from "./actions";
 
-const RANGES = { "1m": ["1M", 30], "3m": ["3M", 90], all: ["All", 400] } as const;
+const RANGES = { "1m": ["1M", 30], "3m": ["3M", 90], all: ["All", LIMITS.historyDays] } as const;
 type RangeKey = keyof typeof RANGES;
 const signed = (v: number, digits = 1) => `${v > 0 ? "+" : v < 0 ? "−" : ""}${Math.abs(v).toFixed(digits)}`;
 
@@ -34,12 +35,11 @@ export default async function ProgressPage({ searchParams }: PageProps<"/progres
   const e = p.expenditure;
   const showCheckin = !!p.proposal && (p.checkinDue || sp.checkin === "1");
   const plan = p.aim ? signedRate(p.aim, me.goal_rate) : 0;
-  const rows = p.proposal ? ([
-    ["Calories", me.calorie_goal, p.proposal.calorie_goal, ""],
-    ["Protein", me.protein_goal, p.proposal.protein_goal, "g"],
-    ["Carbs", me.carbs_goal, p.proposal.carbs_goal, "g"],
-    ["Fat", me.fat_goal, p.proposal.fat_goal, "g"],
-  ] as const) : [];
+  const proposal = p.proposal;
+  const rows = proposal ? [
+    { label: "Calories", now: me.calorie_goal, next: proposal.calorie_goal, unit: "" },
+    ...MACROS.map((m) => ({ label: m.label, now: me[m.goal], next: proposal[m.goal], unit: "g" })),
+  ] : [];
   const rangeHref = (r: RangeKey) => (r === "1m" ? "/progress" : `/progress?range=${r}`);
 
   return (
@@ -64,7 +64,7 @@ export default async function ProgressPage({ searchParams }: PageProps<"/progres
         <Tile label="Expenditure" value={e ? e.kcal.toLocaleString("en-US") : "–"} unit="cal/day"
           note={!e ? "Needs weigh-ins and food logs" : e.confidence === 0 ? "Formula estimate for now" : e.confidence < 1 ? `Adapting · ${Math.round(e.confidence * 100)}% from your data` : "From your own data"} />
         <Tile label="Average intake" value={e?.avgIntake != null ? Math.round(e.avgIntake).toLocaleString("en-US") : "–"} unit="cal/day"
-          note={e?.loggedDays ? `${e.loggedDays} logged day${e.loggedDays > 1 ? "s" : ""}, last 4 weeks` : "No logged days yet"} />
+          note={e?.loggedDays ? `${e.loggedDays} logged day${e.loggedDays > 1 ? "s" : ""}, last ${LIMITS.windowDays / 7} weeks` : "No logged days yet"} />
         <Tile label="Goal" value={p.aim ? (plan === 0 ? "Maintain" : `${signed(plan)}`) : "–"} unit={p.aim && plan !== 0 ? "lb/week" : ""}
           note={!p.aim ? "Set a program in Goals" : me.goal_weight_lb && p.daysToGoal
             ? `${+me.goal_weight_lb.toFixed(1)} lb around ${prettyDay(shiftDay(today, p.daysToGoal))}`
@@ -87,7 +87,7 @@ export default async function ProgressPage({ searchParams }: PageProps<"/progres
             <p className="mt-1 text-sm text-muted">
               You’re burning about <b className="text-ink tabular-nums">{e.kcal.toLocaleString("en-US")}</b> cal a day
               {e.confidence === 0 ? " (formula estimate until there’s a week of data)" : ""}.
-              {plan === 0 ? " Eating that holds your weight steady." : ` To ${plan < 0 ? "lose" : "gain"} ${Math.abs(plan)} lb a week, eat ${Math.abs(Math.round(plan * 500))} ${plan < 0 ? "under" : "over"} it.`}
+              {plan === 0 ? " Eating that holds your weight steady." : ` To ${plan < 0 ? "lose" : "gain"} ${Math.abs(plan)} lb a week, eat ${Math.abs(Math.round(plan * KCAL_PER_DAY_PER_LB_WEEK))} ${plan < 0 ? "under" : "over"} it.`}
             </p>
             <table className="mt-3 w-full text-sm tabular-nums">
               <thead>
@@ -96,7 +96,7 @@ export default async function ProgressPage({ searchParams }: PageProps<"/progres
                 </tr>
               </thead>
               <tbody>
-                {rows.map(([label, now, next, unit]) => (
+                {rows.map(({ label, now, next, unit }) => (
                   <tr key={label} className="border-t border-line">
                     <td className="py-2">{label}</td>
                     <td className="text-right text-muted">{now == null ? "–" : `${now}${unit}`}</td>

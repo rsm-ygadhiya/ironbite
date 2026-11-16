@@ -1,7 +1,8 @@
 "use client";
 
 import { useActionState } from "react";
-import { addSet, type FormState } from "../actions";
+import type { FormState } from "@/lib/form";
+import { addSet } from "./actions";
 
 export function SetForm({ day, exerciseId, weight, reps, keep }: { day: string; exerciseId: number; weight: number | null; reps: number | null; keep: string }) {
   const [state, action, pending] = useActionState<FormState, FormData>(addSet, undefined);

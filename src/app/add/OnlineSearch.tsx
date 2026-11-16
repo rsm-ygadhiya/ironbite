@@ -1,9 +1,11 @@
 "use client";
 
 import { useActionState, useRef, useState, useTransition } from "react";
-import { addFood, searchOnlineFoods, type FormState } from "../actions";
+import type { FormState } from "@/lib/form";
+import { scale } from "@/lib/nutrition";
 import type { OnlineFood } from "@/lib/off";
-import type { Slot } from "@/lib/day";
+import { LIMITS, MACROS, SLOT_LABEL, type Slot } from "@/lib/vocab";
+import { addFood, searchOnlineFoods } from "./actions";
 
 /** Read a product barcode out of a photo. Runs in the browser (ZXing compiled to WebAssembly). */
 async function readBarcode(file: File): Promise<string | null> {
@@ -19,7 +21,7 @@ async function readBarcode(file: File): Promise<string | null> {
 }
 
 /** Search packaged foods online by name, typed barcode number, or a photo of the barcode. */
-export function OnlineSearch({ day, slot, slotLabel, initial = "" }: { day: string; slot: Slot; slotLabel: string; initial?: string }) {
+export function OnlineSearch({ day, slot, initial = "" }: { day: string; slot: Slot; initial?: string }) {
   const [q, setQ] = useState(initial);
   const [foods, setFoods] = useState<OnlineFood[] | null>(null);
   const [error, setError] = useState("");
@@ -29,7 +31,7 @@ export function OnlineSearch({ day, slot, slotLabel, initial = "" }: { day: stri
   const photo = useRef<HTMLInputElement>(null);
 
   function run(term: string) {
-    if (term.trim().length < 2) return;
+    if (term.trim().length < LIMITS.searchMin) return;
     setError(""); setOpen(null);
     start(async () => {
       const res = await searchOnlineFoods(term);
@@ -61,7 +63,7 @@ export function OnlineSearch({ day, slot, slotLabel, initial = "" }: { day: stri
       <form onSubmit={(e) => { e.preventDefault(); run(q); }} className="flex gap-2">
         <input className="field min-w-0 flex-1" placeholder="Brand or product, or a barcode number" value={q} onChange={(e) => setQ(e.target.value)}
           enterKeyHint="search" aria-label="Search packaged foods" />
-        <button disabled={busy || q.trim().length < 2} className="rounded-xl bg-lime px-4 text-sm font-bold text-bg disabled:opacity-40">
+        <button disabled={busy || q.trim().length < LIMITS.searchMin} className="rounded-xl bg-lime px-4 text-sm font-bold text-bg disabled:opacity-40">
           {searching ? "…" : "Search"}
         </button>
       </form>
@@ -83,12 +85,12 @@ export function OnlineSearch({ day, slot, slotLabel, initial = "" }: { day: stri
                   <div className="min-w-0 flex-1">
                     <div className="truncate">{f.name}</div>
                     <div className="truncate text-xs text-muted tabular-nums">
-                      {f.brand && `${f.brand} · `}{f.perServing ? f.serving ?? "1 serving" : "per 100 g"} · P {base.protein} · C {base.carbs} · F {base.fat}
+                      {f.brand && `${f.brand} · `}{f.perServing ? f.serving ?? "1 serving" : "per 100 g"}{MACROS.map((m) => ` · ${m.short} ${base[m.key]}`).join("")}
                     </div>
                   </div>
                   <div className="tabular-nums font-semibold">{base.calories}</div>
                 </button>
-                {isOpen && <Portion food={f} day={day} slot={slot} slotLabel={slotLabel} />}
+                {isOpen && <Portion food={f} day={day} slot={slot} />}
               </li>
             );
           })}
@@ -99,14 +101,13 @@ export function OnlineSearch({ day, slot, slotLabel, initial = "" }: { day: stri
   );
 }
 
-function Portion({ food, day, slot, slotLabel }: { food: OnlineFood; day: string; slot: Slot; slotLabel: string }) {
+function Portion({ food, day, slot }: { food: OnlineFood; day: string; slot: Slot }) {
   const [state, action, pending] = useActionState<FormState, FormData>(addFood, undefined);
   const [unit, setUnit] = useState<"serving" | "g">(food.perServing ? "serving" : "g");
   const [amount, setAmount] = useState(food.perServing ? "1" : "100");
   const a = Math.max(0, Number(amount) || 0);
   const k = unit === "serving" ? a : a / 100;
-  const base = unit === "serving" ? food.perServing! : food.per100;
-  const r1 = (v: number) => Math.round(v * k * 10) / 10;
+  const eaten = scale(unit === "serving" ? food.perServing! : food.per100, k);
   const portion = unit === "serving" ? `${a} × ${food.serving ?? "serving"}` : `${a} g`;
   const name = `${food.name}${food.brand ? `, ${food.brand}` : ""} (${portion})`.slice(0, 120);
 
@@ -121,10 +122,8 @@ function Portion({ food, day, slot, slotLabel }: { food: OnlineFood; day: string
       <input type="hidden" name="slot" value={slot} />
       <input type="hidden" name="source" value="online" />
       <input type="hidden" name="name" value={name} />
-      <input type="hidden" name="calories" value={Math.round(base.calories * k)} />
-      <input type="hidden" name="protein" value={r1(base.protein)} />
-      <input type="hidden" name="carbs" value={r1(base.carbs)} />
-      <input type="hidden" name="fat" value={r1(base.fat)} />
+      <input type="hidden" name="calories" value={eaten.calories} />
+      {MACROS.map((m) => <input key={m.key} type="hidden" name={m.key} value={eaten[m.key]} />)}
       <div className="flex items-center gap-2">
         <input type="number" inputMode="decimal" step="any" min="0" value={amount} onChange={(e) => setAmount(e.target.value)} aria-label="Amount"
           className="w-20 rounded-lg border border-line bg-surface px-2 py-1.5 text-center tabular-nums" />
@@ -137,17 +136,17 @@ function Portion({ food, day, slot, slotLabel }: { food: OnlineFood; day: string
         {unit === "serving" && food.serving && <span className="truncate text-xs text-muted">{food.serving}</span>}
       </div>
       <div className="grid grid-cols-4 gap-2 text-center text-sm tabular-nums">
-        <div><b className="block text-lg">{Math.round(base.calories * k)}</b><span className="text-xs text-muted">cal</span></div>
-        <div><b className="block text-lg">{r1(base.protein)}g</b><span className="text-xs text-protein">protein</span></div>
-        <div><b className="block text-lg">{r1(base.carbs)}g</b><span className="text-xs text-carbs">carbs</span></div>
-        <div><b className="block text-lg">{r1(base.fat)}g</b><span className="text-xs text-fat">fat</span></div>
+        <div><b className="block text-lg">{eaten.calories}</b><span className="text-xs text-muted">cal</span></div>
+        {MACROS.map((m) => (
+          <div key={m.key}><b className="block text-lg">{eaten[m.key]}g</b><span className={`text-xs ${m.text}`}>{m.key}</span></div>
+        ))}
       </div>
       <label className="flex items-center gap-3 text-sm text-muted">
         <input type="checkbox" name="save" className="size-5 accent-[var(--lime)]" />
         Save to My Meals
       </label>
       {state?.error && <p className="text-sm text-danger">{state.error}</p>}
-      <button disabled={pending || k <= 0} className="btn-primary w-full">{pending ? "Saving…" : `Add to ${slotLabel.toLowerCase()}`}</button>
+      <button disabled={pending || k <= 0} className="btn-primary w-full">{pending ? "Saving…" : `Add to ${SLOT_LABEL[slot].label.toLowerCase()}`}</button>
     </form>
   );
 }

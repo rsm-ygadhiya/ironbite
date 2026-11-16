@@ -1,6 +1,5 @@
 import Link from "next/link";
 
-/** Fixed bottom area: the page's main action, then the Food / Gym / Progress tabs. */
 type Tab = "food" | "gym" | "progress";
 export function BottomBar({ active, cta }: { active: Tab; cta?: React.ReactNode }) {
   const tab = (key: Tab, href: string, label: string, icon: string) => (

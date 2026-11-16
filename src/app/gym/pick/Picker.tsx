@@ -2,12 +2,13 @@
 
 import Link from "next/link";
 import { useActionState, useState } from "react";
-import { createExercise, type FormState } from "../../actions";
+import { dayHref } from "@/lib/day";
+import type { FormState } from "@/lib/form";
 import type { Exercise } from "@/lib/gym";
+import { MUSCLES } from "@/lib/vocab";
+import { createExercise } from "../actions";
 
-const MUSCLES = ["chest", "back", "legs", "shoulders", "arms", "core", "other"];
-
-export function Picker({ day, added, exercises }: { day: string; added: string[]; exercises: Exercise[] }) {
+export function Picker({ day, today, added, exercises }: { day: string; today: string; added: string[]; exercises: Exercise[] }) {
   const [q, setQ] = useState("");
   const [muscle, setMuscle] = useState<string | null>(null);
   const [state, action, pending] = useActionState<FormState, FormData>(createExercise, undefined);
@@ -15,7 +16,7 @@ export function Picker({ day, added, exercises }: { day: string; added: string[]
   const shown = exercises.filter((e) => (!muscle || e.muscle === muscle) && e.name.toLowerCase().includes(needle));
   const recent = !needle && !muscle ? shown.filter((e) => e.last_day) : [];
   const rest = shown.filter((e) => !recent.includes(e));
-  const href = (id: number) => `/gym?${new URLSearchParams({ ...(day ? { day } : {}), add: [...new Set([...added, String(id)])].join(",") })}`;
+  const href = (id: number) => dayHref("/gym", day, `add=${[...new Set([...added, String(id)])].join(",")}`, today);
   const exact = exercises.some((e) => e.name.toLowerCase() === needle);
 
   const row = (e: Exercise) => (

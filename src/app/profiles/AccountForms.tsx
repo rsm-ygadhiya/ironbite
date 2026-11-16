@@ -1,7 +1,9 @@
 "use client";
 
 import { useActionState } from "react";
-import { changePassword, renameProfile, type FormState } from "../actions";
+import type { FormState } from "@/lib/form";
+import { LIMITS } from "@/lib/vocab";
+import { changePassword, renameProfile } from "./actions";
 
 function Note({ state }: { state: FormState }) {
   if (state?.error) return <p className="text-sm text-danger">{state.error}</p>;
@@ -17,7 +19,7 @@ export function AccountForms({ name }: { name: string }) {
       <section className="mt-6 space-y-2 rounded-2xl border border-line bg-surface p-4">
         <h2 className="text-sm font-semibold">Username</h2>
         <form action={nameAction} className="flex gap-2">
-          <input name="name" defaultValue={name} maxLength={24} autoComplete="username" autoCapitalize="none" className="field" aria-label="Username" required />
+          <input name="name" defaultValue={name} maxLength={LIMITS.nameMax} autoComplete="username" autoCapitalize="none" className="field" aria-label="Username" required />
           <button disabled={namePending} className="rounded-xl bg-surface-2 px-4 text-sm font-semibold">{namePending ? "…" : "Save"}</button>
         </form>
         <Note state={nameState} />
@@ -29,7 +31,7 @@ export function AccountForms({ name }: { name: string }) {
           {/* Hidden username keeps password managers attaching the new password to the right login. */}
           <input type="text" name="username" autoComplete="username" value={name} readOnly hidden />
           <input name="current" type="password" autoComplete="current-password" className="field" placeholder="Current password" required />
-          <input name="next" type="password" autoComplete="new-password" minLength={8} className="field" placeholder="New password (8+ characters)" required />
+          <input name="next" type="password" autoComplete="new-password" minLength={LIMITS.passwordMin} className="field" placeholder={`New password (${LIMITS.passwordMin}+ characters)`} required />
           <button disabled={pwPending} className="w-full rounded-xl bg-surface-2 py-2.5 text-sm font-semibold">{pwPending ? "Saving…" : "Change password"}</button>
         </form>
         <Note state={pwState} />

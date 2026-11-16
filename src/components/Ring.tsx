@@ -1,5 +1,5 @@
-/** Calorie ring. Fills to the goal; past the goal the overflow wraps in a warning color. */
-export function Ring({ value, goal, size = 220 }: { value: number; goal: number | null; size?: number }) {
+export function Ring({ value, goal }: { value: number; goal: number | null }) {
+  const size = 220;
   const stroke = 18;
   const r = (size - stroke) / 2;
   const c = 2 * Math.PI * r;

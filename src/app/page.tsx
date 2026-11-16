@@ -1,22 +1,18 @@
 import Link from "next/link";
 import { getEntries, getLogStreak, totalsOf, type Entry } from "@/lib/data";
-import { isISODay, prettyDay, shiftDay, todayISO, SLOTS } from "@/lib/day";
+import { dayHref, dayParam, prettyDay, shiftDay, todayISO } from "@/lib/day";
+import { LIMITS, MACROS, SLOTS, SLOT_LABEL } from "@/lib/vocab";
 import { requireUser } from "@/lib/auth";
-import { copySlot, deleteEntry } from "./actions";
+import { copySlot, deleteEntry } from "./add/actions";
 import { getProgress } from "@/lib/progress";
-import { WeightForm } from "@/components/WeightForm";
+import { WeightForm } from "./progress/WeightForm";
 import { MacroBar, Ring } from "@/components/Ring";
 import { BottomBar } from "@/components/BottomBar";
 import { ProfileChip } from "@/components/ProfileChip";
 import { MacroSplit } from "@/components/MacroSplit";
 
-const SLOT_LABEL = { breakfast: "Breakfast", lunch: "Lunch", dinner: "Dinner", snack: "Snacks" } as const;
-
 function macroLine(e: Entry): string {
-  return ([["P", e.protein], ["C", e.carbs], ["F", e.fat]] as const)
-    .filter(([, v]) => v != null)
-    .map(([k, v]) => `${k} ${Math.round(v!)}`)
-    .join(" · ");
+  return MACROS.filter((m) => e[m.key] != null).map((m) => `${m.short} ${Math.round(e[m.key]!)}`).join(" · ");
 }
 
 function cheer(eaten: number, goal: number | null, count: number): string {
@@ -34,16 +30,15 @@ export default async function Home({ searchParams }: PageProps<"/">) {
   const goals = me;
   const sp = await searchParams;
   const today = todayISO();
-  const day = isISODay(sp.day) ? sp.day : today;
+  const day = dayParam(sp.day, today);
   const prevDay = shiftDay(day, -1);
   const [entries, streak, progress, prevEntries] = await Promise.all([
-    getEntries(me.id, day), getLogStreak(me.id, today), getProgress(me, today, 30), getEntries(me.id, prevDay),
+    getEntries(me.id, day), getLogStreak(me.id, today), getProgress(me, today, LIMITS.windowDays), getEntries(me.id, prevDay),
   ]);
   const t = totalsOf(entries);
   const goal = goals.calorie_goal;
   const left = goal ? goal - t.calories : null;
   const bySlot = Object.fromEntries(SLOTS.map((s) => [s, entries.filter((e) => e.slot === s)])) as Record<string, Entry[]>;
-  const dayQ = day === today ? "" : `day=${day}&`;
 
   return (
     <main className="pt-safe px-4 pb-44">
@@ -64,10 +59,10 @@ export default async function Home({ searchParams }: PageProps<"/">) {
       </header>
 
       <nav className="mt-2 flex items-center justify-between">
-        <Link href={`/?day=${shiftDay(day, -1)}`} className="grid size-10 place-items-center rounded-full bg-surface text-xl" aria-label="Previous day">‹</Link>
+        <Link href={dayHref("/", prevDay, "", today)} className="grid size-10 place-items-center rounded-full bg-surface text-xl" aria-label="Previous day">‹</Link>
         <Link href="/" className="font-semibold">{prettyDay(day)}</Link>
         {day < today ? (
-          <Link href={`/?day=${shiftDay(day, 1)}`} className="grid size-10 place-items-center rounded-full bg-surface text-xl" aria-label="Next day">›</Link>
+          <Link href={dayHref("/", shiftDay(day, 1), "", today)} className="grid size-10 place-items-center rounded-full bg-surface text-xl" aria-label="Next day">›</Link>
         ) : (
           <span className="size-10" />
         )}
@@ -100,9 +95,7 @@ export default async function Home({ searchParams }: PageProps<"/">) {
         </div>
         <p className="mt-2 text-center text-sm text-muted">{cheer(t.calories, goal, entries.length)}</p>
         <div className="mt-5 flex gap-4">
-          <MacroBar label="Protein" value={t.protein} goal={goals.protein_goal} color="var(--protein)" />
-          <MacroBar label="Carbs" value={t.carbs} goal={goals.carbs_goal} color="var(--carbs)" />
-          <MacroBar label="Fat" value={t.fat} goal={goals.fat_goal} color="var(--fat)" />
+          {MACROS.map((m) => <MacroBar key={m.key} label={m.label} value={t[m.key]} goal={goals[m.goal]} color={m.color} />)}
         </div>
       </section>
 
@@ -135,9 +128,9 @@ export default async function Home({ searchParams }: PageProps<"/">) {
           <section key={slot} className="mt-4">
             <div className="flex items-center justify-between px-1">
               <h2 className="font-semibold">
-                {SLOT_LABEL[slot]} {cals > 0 && <span className="ml-1 text-sm font-normal text-muted tabular-nums">{cals} cal</span>}
+                {SLOT_LABEL[slot].heading} {cals > 0 && <span className="ml-1 text-sm font-normal text-muted tabular-nums">{cals} cal</span>}
               </h2>
-              <Link href={`/add?${dayQ}slot=${slot}`} className="text-sm text-lime">+ Add</Link>
+              <Link href={dayHref("/add", day, `slot=${slot}`, today)} className="text-sm text-lime">+ Add</Link>
             </div>
             {list.length === 0 && before.length > 0 && (
               <form action={copySlot} className="mt-1 px-1">
@@ -176,7 +169,7 @@ export default async function Home({ searchParams }: PageProps<"/">) {
 
       <BottomBar
         active="food"
-        cta={<Link href={`/add${dayQ ? `?${dayQ.slice(0, -1)}` : ""}`} className="btn-primary block text-center text-lg">+ Log food</Link>}
+        cta={<Link href={dayHref("/add", day, "", today)} className="btn-primary block text-center text-lg">+ Log food</Link>}
       />
     </main>
   );

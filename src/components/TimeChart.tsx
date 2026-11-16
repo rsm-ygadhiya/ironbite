@@ -1,26 +1,26 @@
 "use client";
 
 import { useRef, useState } from "react";
+import { dayDiff, formatDay, shiftDay } from "@/lib/day";
 
-export type Pt = { day: string; v: number };
-export type Series = { label: string; color: string; kind: "line" | "dots" | "bars"; points: Pt[] };
+type Pt = { day: string; v: number };
+type Series = { label: string; color: string; kind: "line" | "dots" | "bars"; points: Pt[] };
 
-const W = 340, PL = 6, PR = 34, PT = 8, PB = 18;
-const toMs = (d: string) => Date.parse(d + "T12:00:00Z");
-const fmtDay = (d: string) => new Date(toMs(d)).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
+const W = 340, H = 150, PL = 6, PR = 34, PT = 8, PB = 18;
+const fmtDay = (d: string) => formatDay(d, { month: "short", day: "numeric" });
 
 /**
  * Small time-series chart on one shared y-axis. Drag or hover to read any day; the readout row
  * doubles as the legend, so series are never told apart by color alone.
  */
-export function TimeChart({ series, from, to, unit = "", digits = 0, refLine, height = 150 }: {
+export function TimeChart({ series, from, to, unit = "", digits = 0, refLine }: {
   series: Series[]; from: string; to: string; unit?: string; digits?: number;
-  refLine?: { v: number; label: string }; height?: number;
+  refLine?: { v: number; label: string };
 }) {
   const ref = useRef<SVGSVGElement>(null);
   const [hover, setHover] = useState<number | null>(null);
-  const n = Math.max(1, Math.round((toMs(to) - toMs(from)) / 86400000));
-  const idx = (d: string) => Math.round((toMs(d) - toMs(from)) / 86400000);
+  const n = Math.max(1, dayDiff(from, to));
+  const idx = (d: string) => dayDiff(from, d);
   const hasBars = series.some((s) => s.kind === "bars");
   const all = series.flatMap((s) => s.points.map((p) => p.v)).concat(refLine ? [refLine.v] : []);
   if (!all.length) return null;
@@ -28,16 +28,14 @@ export function TimeChart({ series, from, to, unit = "", digits = 0, refLine, he
   const pad = (hi - lo || Math.abs(hi) * 0.02 || 1) * 0.12;
   if (!hasBars) lo -= pad;
   hi += pad;
-  const H = height;
   const x = (i: number) => PL + (i * (W - PL - PR)) / n;
   const y = (v: number) => H - PB - ((v - lo) / (hi - lo)) * (H - PT - PB);
   const ticks = [0, 0.5, 1].map((t) => lo + (hi - lo) * (hasBars ? t * 0.9 : 0.08 + t * 0.8));
   const barW = Math.max(2, Math.min(14, (W - PL - PR) / (n + 1) - 2));
 
-  // The day being read: the hovered one, else the latest day that has any data.
   const lastIdx = Math.max(...series.flatMap((s) => s.points.map((p) => idx(p.day))));
   const at = hover ?? lastIdx;
-  const atDay = new Date(toMs(from) + at * 86400000).toISOString().slice(0, 10);
+  const atDay = shiftDay(from, at);
   const valueAt = (s: Series) => s.points.find((p) => p.day === atDay)?.v;
   const fmt = (v: number) => v.toLocaleString("en-US", { minimumFractionDigits: digits, maximumFractionDigits: digits });
 

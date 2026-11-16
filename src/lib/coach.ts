@@ -2,22 +2,19 @@
  * The coaching maths: trend weight, energy expenditure worked out from what was eaten versus how
  * weight actually moved, and the calorie/macro targets that follow. Pure functions, no I/O.
  */
+import { dayDiff, shiftDay } from "./day";
+import { KCAL_PER_G, LIMITS, type Activity, type Aim, type Sex } from "./vocab";
 
-export const KCAL_PER_LB = 3500;
+const KCAL_PER_LB = 3500;
+/** Daily calorie gap that moves weight by one pound a week. */
+export const KCAL_PER_DAY_PER_LB_WEEK = KCAL_PER_LB / 7;
 const TREND_ALPHA = 0.15;
-const WINDOW_DAYS = 28;
 
 export type Weigh = { day: string; weight_lb: number };
 export type TrendPoint = { day: string; scale: number | null; trend: number };
-export type Aim = "cut" | "maintain" | "bulk";
 
-export const ACTIVITY_FACTOR = { sedentary: 1.2, light: 1.375, moderate: 1.55, very: 1.725 } as const;
+const ACTIVITY_FACTOR: Record<Activity, number> = { sedentary: 1.2, light: 1.375, moderate: 1.55, very: 1.725 };
 export const DEFAULT_RATE: Record<Aim, number> = { cut: 1, maintain: 0, bulk: 0.5 };
-
-const toMs = (day: string) => Date.parse(day + "T12:00:00Z");
-/** Whole days from a to b. */
-export const dayDiff = (a: string, b: string) => Math.round((toMs(b) - toMs(a)) / 86400000);
-const addDays = (day: string, n: number) => new Date(toMs(day) + n * 86400000).toISOString().slice(0, 10);
 
 /**
  * Daily trend weight: an exponential moving average over the scale readings, with missed days
@@ -39,7 +36,7 @@ export function trendSeries(weighIns: Weigh[]): TrendPoint[] {
     for (let d = 1; d <= gap; d++) {
       const value = prev.weight_lb + ((w.weight_lb - prev.weight_lb) * d) / gap;
       trend += TREND_ALPHA * (value - trend);
-      out.push({ day: addDays(prev.day, d), scale: d === gap ? w.weight_lb : null, trend });
+      out.push({ day: shiftDay(prev.day, d), scale: d === gap ? w.weight_lb : null, trend });
     }
   }
   return out;
@@ -76,7 +73,7 @@ export type Expenditure = {
  * leans on `prior` (a body-stats formula estimate); with no prior it waits for a week of both.
  */
 export function expenditureAt(weighIns: Weigh[], intake: Map<string, number>, endDay: string, prior: number | null): Expenditure | null {
-  const start = addDays(endDay, -WINDOW_DAYS + 1);
+  const start = shiftDay(endDay, -LIMITS.windowDays + 1);
   const ws = weighIns.filter((w) => w.day >= start && w.day <= endDay).sort((a, b) => a.day.localeCompare(b.day));
   let sum = 0, n = 0;
   for (const [day, cals] of intake) if (day >= start && day <= endDay && cals > 0) { sum += cals; n++; }
@@ -100,16 +97,16 @@ export function expenditureAt(weighIns: Weigh[], intake: Map<string, number>, en
 }
 
 /** Mifflin-St Jeor resting energy × activity. Null if any body stat is missing. */
-export function formulaExpenditure(b: { sex: string | null; age: number | null; height_cm: number | null; weight_lb: number | null; activity: string | null }): number | null {
+export function formulaExpenditure(b: { sex: Sex | null; age: number | null; height_cm: number | null; weight_lb: number | null; activity: Activity | null }): number | null {
   if (!b.age || !b.height_cm || !b.weight_lb) return null;
   const bmr = 10 * (b.weight_lb / 2.2046) + 6.25 * b.height_cm - 5 * b.age + (b.sex === "female" ? -161 : 5);
-  const factor = ACTIVITY_FACTOR[(b.activity ?? "moderate") as keyof typeof ACTIVITY_FACTOR] ?? 1.55;
+  // Profiles are read from the database unchecked, so a value outside the list still gets the moderate factor.
+  const factor = ACTIVITY_FACTOR[b.activity ?? "moderate"] ?? ACTIVITY_FACTOR.moderate;
   return Math.round(bmr * factor);
 }
 
 export type Targets = { calorie_goal: number; protein_goal: number; carbs_goal: number; fat_goal: number };
 
-/** Signed lb/week the program is aiming for. */
 export function signedRate(aim: Aim, rate: number | null): number {
   const r = rate ?? DEFAULT_RATE[aim];
   return aim === "cut" ? -Math.abs(r) : aim === "bulk" ? Math.abs(r) : 0;
@@ -119,8 +116,8 @@ export function signedRate(aim: Aim, rate: number | null): number {
 export function targetsFor(expenditure: number, aim: Aim, rate: number | null, weightLb: number): Targets {
   const calories = Math.max(1200, Math.round((expenditure + (signedRate(aim, rate) * KCAL_PER_LB) / 7) / 10) * 10);
   const protein = Math.round(weightLb * (aim === "maintain" ? 0.8 : 1));
-  const fat = Math.round((calories * 0.25) / 9);
-  const carbs = Math.max(0, Math.round((calories - protein * 4 - fat * 9) / 4));
+  const fat = Math.round((calories * 0.25) / KCAL_PER_G.fat);
+  const carbs = Math.max(0, Math.round((calories - protein * KCAL_PER_G.protein - fat * KCAL_PER_G.fat) / KCAL_PER_G.carbs));
   return { calorie_goal: calories, protein_goal: protein, carbs_goal: carbs, fat_goal: fat };
 }
 

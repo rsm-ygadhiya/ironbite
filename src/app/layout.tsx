@@ -1,18 +1,19 @@
 import type { Metadata, Viewport } from "next";
 import { Inter, Archivo_Black } from "next/font/google";
 import "./globals.css";
+import { BRAND } from "@/lib/brand";
 
 const body = Inter({ variable: "--font-body", subsets: ["latin"] });
 const display = Archivo_Black({ variable: "--font-headline", subsets: ["latin"], weight: "400" });
 
 export const metadata: Metadata = {
-  title: "Ironbite",
-  description: "Food and gym log that keeps you honest.",
-  appleWebApp: { capable: true, title: "Ironbite", statusBarStyle: "black-translucent" },
+  title: BRAND.name,
+  description: BRAND.description,
+  appleWebApp: { capable: true, title: BRAND.name, statusBarStyle: "black-translucent" },
 };
 
 export const viewport: Viewport = {
-  themeColor: "#0b0d0c",
+  themeColor: BRAND.bg,
   width: "device-width",
   initialScale: 1,
   viewportFit: "cover",

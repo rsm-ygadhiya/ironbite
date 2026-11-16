@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { requireUser } from "@/lib/auth";
-import { logout } from "../actions";
+import { logout } from "./actions";
 import { AccountForms } from "./AccountForms";
 
 export default async function AccountPage() {
